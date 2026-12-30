@@ -34,6 +34,10 @@ class WindowService {
         await windowManager.setAlwaysOnTop(true);
         await windowManager.setAlignment(Alignment.topCenter);
         await windowManager.setResizable(false);
+        // 透明背景（macOS 已在 MainFlutterWindow.swift 關閉 opaque）
+        try {
+          await windowManager.setBackgroundColor(Colors.transparent);
+        } catch (_) {}
         await windowManager.show();
       },
     );

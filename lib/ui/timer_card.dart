@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 
 import '../models/timer_phase.dart';
 import '../state/pomodoro_controller.dart';
+import 'hourglass.dart';
 import 'phase_colors.dart';
+import 'work_scene.dart';
 
 /// 行動裝置與 Web：置中卡片介面。
 class TimerCard extends StatelessWidget {
@@ -27,10 +29,26 @@ class TimerCard extends StatelessWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(
-                  controller.phase.emoji,
-                  style: const TextStyle(fontSize: 72),
-                ),
+                if (controller.phase == TimerPhase.focus)
+                  WorkScene(
+                    progress: controller.progress,
+                    running: controller.running,
+                    isFocus: true,
+                    celebrating: controller.celebrating,
+                    accent: accent,
+                    ink: colorScheme.onSurface.withValues(alpha: 0.85),
+                    dim: colorScheme.onSurface.withValues(alpha: 0.22),
+                    width: 300,
+                    height: 150,
+                  )
+                else
+                  Hourglass(
+                    progress: controller.progress,
+                    running: controller.running,
+                    width: 70,
+                    accent: accent,
+                    dim: colorScheme.onSurface.withValues(alpha: 0.22),
+                  ),
                 const SizedBox(height: 8),
                 Container(
                   padding:

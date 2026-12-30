@@ -41,6 +41,8 @@ class TomatoTimerApp extends StatelessWidget {
       theme: ThemeData(
         useMaterial3: true,
         colorScheme: ColorScheme.fromSeed(seedColor: _seedColor),
+        scaffoldBackgroundColor:
+            WindowService.isDesktop ? Colors.transparent : null,
       ),
       home: TimerHomePage(controller: controller),
     );
@@ -58,6 +60,7 @@ class TimerHomePage extends StatefulWidget {
 
 class _TimerHomePageState extends State<TimerHomePage> {
   bool _settingsOpen = false;
+  bool _expanded = false;
 
   @override
   void initState() {
@@ -95,6 +98,13 @@ class _TimerHomePageState extends State<TimerHomePage> {
     }
   }
 
+  /// 展開 / 收合大視圖（看 101 施工或沙漏更清楚）。
+  Future<void> _toggleExpanded() async {
+    if (!WindowService.isDesktop) return;
+    setState(() => _expanded = !_expanded);
+    await WindowService.setSize(Size(420, _expanded ? 180 : 60));
+  }
+
   Future<void> _openSettings() async {
     if (WindowService.isDesktop) {
       // 把置頂橫條暫時拉高，塞進設定面板。
@@ -115,7 +125,7 @@ class _TimerHomePageState extends State<TimerHomePage> {
   Future<void> _closeSettings() async {
     if (WindowService.isDesktop) {
       setState(() => _settingsOpen = false);
-      await WindowService.setSize(const Size(420, 60));
+      await WindowService.setSize(Size(420, _expanded ? 180 : 60));
     } else {
       Navigator.of(context).maybePop();
     }
@@ -126,13 +136,22 @@ class _TimerHomePageState extends State<TimerHomePage> {
     if (WindowService.isDesktop) {
       return Scaffold(
         body: _settingsOpen
-            ? SettingsPanel(
-                controller: widget.controller,
-                onClose: _closeSettings,
+            ? Container(
+                // 設定面板需要多一點遮蔽才看得清楚
+                color: Theme.of(context)
+                    .colorScheme
+                    .surface
+                    .withValues(alpha: 0.88),
+                child: SettingsPanel(
+                  controller: widget.controller,
+                  onClose: _closeSettings,
+                ),
               )
             : TimerBar(
                 controller: widget.controller,
+                expanded: _expanded,
                 onOpenSettings: _openSettings,
+                onToggleExpanded: _toggleExpanded,
               ),
       );
     }
