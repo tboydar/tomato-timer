@@ -4,12 +4,15 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
 import 'hourglass.dart';
+import 'src/break_activity.dart';
+
+part 'work_scene_break.dart';
 
 /// 3D 工作場景 🏗️（自製迷你 3D 引擎：透視投影 + 分層繪製）
 ///
 /// 中央是戴安全帽的火柴工人在書桌前工作：
 /// - 專注：打字動畫，左邊的台北 101 隨進度一節一節長高
-/// - 休息：靠椅背伸展放鬆
+/// - 休息：走動、踮腳、上洗手間和深蹲
 /// - 慶祝：舉雙手跳 🎉
 class WorkScene extends StatefulWidget {
   const WorkScene({
@@ -52,7 +55,7 @@ class _WorkSceneState extends State<WorkScene>
   @override
   Widget build(BuildContext context) {
     final animate = !MediaQuery.disableAnimationsOf(context);
-    _motion.sync(widget, animate);
+    _motion.sync(widget, animate, BreakClock.of(context));
     return SizedBox(
       width: widget.width,
       height: widget.height,
@@ -106,11 +109,22 @@ class _Motion extends ChangeNotifier {
   double floorPulse = 0;
   int _floor = 0;
 
-  void sync(WorkScene scene, bool animate) {
+  double breakSeconds = 0;
+  double _lastProgress = 0;
+
+  void sync(WorkScene scene, bool animate, Duration? elapsed) {
+    final resting = !scene.isFocus && !scene.celebrating;
+    // 入場、重設時對齊秒數，正常倒數只推進畫格時間，保留不足一秒的步伐。
+    if (!resting || !animate) {
+      breakSeconds = 0;
+    } else if (_restTarget == 0 || scene.progress < _lastProgress) {
+      breakSeconds = math.max(0, elapsed?.inMicroseconds ?? 0) / 1e6;
+    }
+    _lastProgress = scene.progress;
     final floor = (scene.progress * 101).floor();
     if (_ticker.isActive && scene.isFocus && floor > _floor) floorPulse = 1;
     _floor = floor;
-    _restTarget = scene.isFocus || scene.celebrating ? 0 : 1;
+    _restTarget = resting ? 1 : 0;
     _cheerTarget = scene.celebrating ? 1 : 0;
     if (animate && (scene.running || scene.celebrating)) {
       if (!_ticker.isActive) {
@@ -131,6 +145,7 @@ class _Motion extends ChangeNotifier {
     if (dt < 0.03) return;
     _last = elapsed;
     time += dt;
+    if (_restTarget == 1) breakSeconds += dt;
     relax += (_restTarget - relax) * (1 - math.exp(-6 * dt));
     cheer += (_cheerTarget - cheer) * (1 - math.exp(-10 * dt));
     floorPulse = math.max(0, floorPulse - dt * 1.45);
@@ -187,6 +202,11 @@ class _Workshop {
   final _Motion motion;
 
   double get t => motion.time;
+  static final _seated = BreakPose(0);
+  late final pose = motion.breakSeconds == 0
+      ? _seated
+      : BreakPose(motion.breakSeconds);
+  late final stand = pose.stand;
   late final ink = _mix(_navy, scene.ink, 0.2).withValues(alpha: 1);
   late final accent = scene.accent;
   late final blueprint = _mix(const Color(0xFF417798), scene.dim, 0.12);
@@ -207,14 +227,30 @@ class _Workshop {
   void draw() {
     _floor();
     if (scene.isFocus) _tower();
+    if (pose.door > 0) _doorway();
     _plant();
+    // 工人起身走到前景，桌椅向景深處退，保留腳下的活動空間。
+    canvas.save();
+    if (stand > 0) {
+      canvas.translate(225, 66);
+      canvas.scale(1 - 0.28 * stand);
+      canvas.translate(-225, -66 - 8 * stand);
+    }
+    if (stand > 0) _deskShadows();
     _chair();
     _deskLegs(-19);
-    _body();
+    if (stand == 0) _body();
     _deskLegs(20);
     _desktop();
-    _arms();
-    _head();
+    canvas.restore();
+
+    if (stand == 0) {
+      _arms();
+      _head();
+    } else {
+      _activeWorker();
+    }
+    if (pose.inside == 1) _doorPanel();
     if (scene.celebrating) {
       for (final (x, y, phase) in const [
         (85.0, 22.0, 0.0),
@@ -316,11 +352,17 @@ class _Workshop {
         ).createShader(bounds),
     );
     canvas.restore();
+    if (stand == 0) _deskShadows();
+    _shadow(const Offset(54, 101), 32, 8);
+    if (pose.door == 0) {
+      _shadow(const Offset(258, 102), 26, 6);
+      _shadow(const Offset(256, 101), 13, 3, 0.32);
+    }
+  }
+
+  void _deskShadows() {
     _shadow(const Offset(158, 101), 83, 16, 0.16);
     _shadow(const Offset(128, 98), 31, 8);
-    _shadow(const Offset(54, 101), 32, 8);
-    _shadow(const Offset(258, 102), 26, 6);
-    _shadow(const Offset(256, 101), 13, 3, 0.32);
   }
 
   // 各節由下而上外擴。線稿、玻璃和施工面的四個角共用相同投影。
@@ -600,10 +642,22 @@ class _Workshop {
     _star(cup.center, 2.6, _cream);
   }
 
-  late final hip = _p(-26, 25 + hop, 0);
-  late final shoulder = _p(-21 - 12 * lean, 46 + breath + hop, 0);
+  late final hip = _blendPose(
+    _p(-26, 25 + hop, 0),
+    pose.hip,
+  ).translate(0, -7 * pose.transfer);
+  late final shoulder = _blendPose(
+    _p(-21 - 12 * lean, 46 + breath + hop, 0),
+    pose.shoulder.translate(0, breath * 0.55),
+  ).translate(5 * pose.transfer, -6 * pose.transfer);
   late final nod = (math.sin(2.4 * t) + 0.25 * math.sin(rhythm)) * working;
-  late final head = _p(-21 - 14 * lean, 63 + breath + hop - nod, 0);
+  late final head = _blendPose(
+    _p(-21 - 14 * lean, 63 + breath + hop - nod, 0),
+    pose.head.translate(0, breath * 0.72),
+  ).translate(11 * pose.transfer, -5 * pose.transfer);
+
+  Offset _blendPose(Offset seated, Offset standing) =>
+      stand == 0 ? seated : Offset.lerp(seated, standing, stand)!;
 
   void _joint(Offset a, Offset b, double width) {
     _line(a, b, width, ink);
@@ -617,13 +671,23 @@ class _Workshop {
 
   void _body() {
     for (final side in [-1, 1]) {
-      final knee = _p(-7 + lean * 3, 22 + hop, side * 7.0);
-      final heel = _p(-6 + lean * 7, 4 + hop, side * 9.0);
-      final toe = heel.translate(7, 0);
+      final foot = _p(-6 + lean * 7, 4 + hop, side * 9.0);
+      final heel = pose.moveFoot(foot, pose.heel(side), side);
+      final toe = pose.moveFoot(foot.translate(7, 0), pose.toe(side), side);
+      final knee = _blendPose(
+        _p(-7 + lean * 3, 22 + hop, side * 7.0),
+        pose.knee(side),
+      ).translate(-2 * pose.transfer, -4 * pose.transfer);
       _joint(hip, knee, 5.2);
       _joint(knee, heel, 4.4);
+      if (pose.calf > 0) _flexCalf(knee, heel);
       _line(heel, toe, 7, ink);
-      _line(heel.translate(-1, 2), toe.translate(2, 2), 1.7, _gold);
+      _line(
+        heel.translate(-pose.facing, 2),
+        toe.translate(2 * pose.facing, 2),
+        1.7,
+        _gold,
+      );
     }
     _line(shoulder, head, 6, ink);
     _line(hip, shoulder, 14, ink);
@@ -649,12 +713,14 @@ class _Workshop {
       final raised = motion.cheer;
       final arm = Offset.lerp(elbow, head.translate(reach * 24, 8), lean)!;
       final hand = Offset.lerp(wrist, head.translate(reach * 18, -7), lean)!;
-      final bend = Offset.lerp(arm, head.translate(reach * 23, 5), raised)!;
-      final end = Offset.lerp(
-        hand,
-        head.translate(reach * 28, -12 - hop),
-        raised,
-      )!;
+      final bend = _blendPose(
+        Offset.lerp(arm, head.translate(reach * 23, 5), raised)!,
+        pose.elbow(side),
+      );
+      final end = _blendPose(
+        Offset.lerp(hand, head.translate(reach * 28, -12 - hop), raised)!,
+        pose.hand(side),
+      );
       _joint(joint, bend, 4.5);
       _joint(bend, end, 4);
       _line(joint, Offset.lerp(joint, bend, 0.29)!, 7, accent);
@@ -667,7 +733,10 @@ class _Workshop {
   void _head() {
     canvas.save();
     canvas.translate(head.dx, head.dy);
-    canvas.rotate(0.09 + nod * 0.07 - lean * 0.36 - motion.cheer * 0.16);
+    final tilt = 0.09 + nod * 0.07 - lean * 0.36 - motion.cheer * 0.16;
+    canvas.rotate(
+      tilt * (1 - stand) + pose.tilt * stand + 0.24 * pose.transfer,
+    );
     const face = Rect.fromLTRB(-15, -14, 15, 15);
     canvas.drawOval(
       face,
@@ -678,8 +747,12 @@ class _Workshop {
           colors: [_slate, ink, const Color(0xFF14213A)],
         ).createShader(face),
     );
-    final smile = motion.cheer > 0.45;
-    final blink = (t + 0.8) % 4.1 < 0.14 || lean > 0.6 || smile;
+    final smile = motion.cheer > 0.45 || pose.calf > 0.8 || pose.squat > 0.86;
+    final blink = (t + 0.8) % 4.1 < 0.14 || lean * (1 - stand) > 0.6 || smile;
+    // 轉身時五官與徽章沿帽緣移動，保持頭部輪廓完整。
+    final turn = (pose.facing - 1) / 2;
+    canvas.save();
+    canvas.translate(8 * turn, 0);
     for (final x in [-1.5, 10.0]) {
       if (blink) {
         canvas.drawArc(
@@ -723,6 +796,7 @@ class _Workshop {
         ..strokeCap = StrokeCap.round,
     );
 
+    canvas.restore();
     // 安全帽的凸脊、帽簷與番茄徽章。
     const crown = Rect.fromLTRB(-17, -20, 17, 13);
     const amber = Color(0xFFDD6B1A);
@@ -744,10 +818,11 @@ class _Workshop {
       _gradient(ridge, [_cream, _gold], across: true),
     );
     _line(const Offset(-11, -12), const Offset(-13, -8), 1.9, _cream);
+    canvas.translate(4 * turn, 0);
     _line(const Offset(-15, -2.1), const Offset(19, -2.1), 5, amber);
     _line(const Offset(-16, -3.4), const Offset(19, -3.4), 4.4, _gold);
     _line(const Offset(-15, -4.7), const Offset(17, -4.7), 0.85, _cream);
-    const badge = Offset(6, -10);
+    final badge = Offset(6 + turn * 8, -10);
     canvas.drawCircle(badge, 4.5, _fill(_cream));
     canvas.drawCircle(
       badge.translate(0, 0.55),
@@ -769,7 +844,12 @@ class _Workshop {
         lime = Color(0xFFABE688);
     canvas.save();
     final base = _p(100, 0, -35);
-    canvas.translate(base.dx, base.dy);
+    canvas.translate(base.dx + pose.door * 34, base.dy + pose.door * 3);
+    canvas.scale(1 - pose.door * 0.61);
+    if (pose.door > 0) {
+      _shadow(const Offset(2, 1), 26, 6);
+      _shadow(Offset.zero, 13, 3, 0.32);
+    }
     final sway = math.sin(t * 1.8) * 0.055;
     for (final (angle, length, color) in const [
       (-0.53, 29.0, pine),

@@ -5,6 +5,7 @@ import '../services/window_service.dart';
 import '../state/pomodoro_controller.dart';
 import 'hourglass.dart';
 import 'phase_colors.dart';
+import 'src/break_activity.dart';
 import 'taipei_101.dart';
 import 'work_scene.dart';
 
@@ -150,16 +151,20 @@ class TimerBar extends StatelessWidget {
                     const SizedBox(width: 18),
                     Expanded(
                       child: Center(
-                        child: WorkScene(
-                          progress: visualProgress,
-                          running: controller.running,
-                          isFocus: showTower,
-                          celebrating: controller.celebrating,
-                          accent: accent,
-                          ink: ink,
-                          dim: dim,
-                          width: 332,
-                          height: 144,
+                        child: BreakClock(
+                          elapsed:
+                              controller.totalForPhase - controller.remaining,
+                          child: WorkScene(
+                            progress: visualProgress,
+                            running: controller.running,
+                            isFocus: showTower,
+                            celebrating: controller.celebrating,
+                            accent: accent,
+                            ink: ink,
+                            dim: dim,
+                            width: 332,
+                            height: 144,
+                          ),
                         ),
                       ),
                     ),

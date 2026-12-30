@@ -174,4 +174,55 @@ void main() {
       expect(listEquals(paused, await _pixels(tester, key)), isTrue);
     }
   });
+
+  testWidgets('休息中途展開接續動作，暫停後保留姿勢，減少動態效果時回座', (tester) async {
+    final controller = await _makeController();
+    addTearDown(controller.dispose);
+    controller.skipPhase();
+    controller.remaining =
+        controller.totalForPhase - const Duration(seconds: 20);
+    final key = GlobalKey();
+    Future<void> show({bool reduceMotion = false}) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: MediaQuery(
+              data: MediaQueryData(disableAnimations: reduceMotion),
+              child: RepaintBoundary(
+                key: key,
+                child: SizedBox(
+                  width: 420,
+                  height: 180,
+                  child: TimerBar(controller: controller, expanded: true),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+    }
+
+    // 第 20 秒提示框所在的場景座標，沒有提示時應該只有視窗的半透明底色。
+    Future<int> tipAlpha() async {
+      final rect = tester.getRect(find.byType(WorkScene));
+      final x = (rect.left + rect.width * 181 / 300).round();
+      final y = (rect.top + rect.height * 21 / 130).round();
+      return (await _pixels(tester, key))[4 * (420 * y + x) + 3];
+    }
+
+    await show();
+    expect(await tipAlpha(), 255);
+    final paused = await _pixels(tester, key);
+    await tester.pump(const Duration(seconds: 4));
+    expect(listEquals(paused, await _pixels(tester, key)), isTrue);
+    controller.start();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 2));
+    expect(await tipAlpha(), lessThan(255));
+    await show(reduceMotion: true);
+    final still = await _pixels(tester, key);
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(listEquals(still, await _pixels(tester, key)), isTrue);
+  });
 }
