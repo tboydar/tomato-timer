@@ -124,12 +124,12 @@ void main() {
       return rgba[3];
     }
 
-    // 固定透明度設定（預設 40%），驗證紅綠燈區域是半透明底
+    // Flutter 層完全透明（玻璃由原生 NSVisualEffectView 負責）
     await controller.updateConfig(
       controller.config.copyWith(backgroundOpacity: 0.40),
     );
     final alpha = await backgroundAlpha();
-    expect(alpha, inInclusiveRange(114, 120));
+    expect(alpha, 0, reason: '非慶祝狀態下 Flutter 層應完全透明');
     controller.remaining = const Duration(seconds: 1);
     controller.start();
     controller.tick();

@@ -44,7 +44,7 @@ class TimerBar extends StatelessWidget {
             ? 1.0
             : progress;
         final sceneAccent = phaseColor(vizPhase);
-        const ink = Color(0xFF293A52);
+        const ink = Color(0xFFE9EEF5);
         final dim = ink.withValues(alpha: 0.22);
         final primary = Color.lerp(accent, ink, 0.16)!;
         final phase = Text(
@@ -120,7 +120,7 @@ class TimerBar extends StatelessWidget {
                               const Icon(
                                 Icons.layers_outlined,
                                 size: 15,
-                                color: Color(0xFF266D78),
+                                color: Color(0xFF7FD8CE),
                               ),
                               const SizedBox(width: 3),
                               // 慶祝期間 scene 已蓋好 101 層塔（visualProgress
@@ -129,7 +129,7 @@ class TimerBar extends StatelessWidget {
                               Text(
                                 '${(visualProgress * 101).floor()} / 101 樓',
                                 style: const TextStyle(
-                                  color: Color(0xFF266D78),
+                                  color: Color(0xFF7FD8CE),
                                   fontSize: 12,
                                   fontWeight: FontWeight.w600,
                                   fontFeatures: [FontFeature.tabularFigures()],
@@ -165,7 +165,7 @@ class TimerBar extends StatelessWidget {
                           isFocus: showTower,
                           celebrating: controller.celebrating,
                           accent: sceneAccent,
-                          ink: ink,
+                          ink: const Color(0xFF293A52),
                           dim: dim,
                           width: 332,
                           height: 144,
@@ -189,7 +189,7 @@ class TimerBar extends StatelessWidget {
             isFocus: showTower,
             celebrating: controller.celebrating,
             accent: sceneAccent,
-            ink: ink,
+            ink: const Color(0xFF293A52),
             dim: dim,
             width: 46,
             height: 34,
@@ -257,7 +257,7 @@ class TimerBar extends StatelessWidget {
           style: IconButton.styleFrom(
             backgroundColor: fill,
             foregroundColor: fill == null
-                ? const Color(0xFF34465E)
+                ? const Color(0xFFDDE7F2)
                 : Colors.white,
             iconSize: fill == null ? 19 : 21,
             padding: EdgeInsets.zero,
@@ -341,22 +341,14 @@ class _FlashBackgroundState extends State<_FlashBackground>
     return AnimatedBuilder(
       animation: _flash,
       builder: (context, child) {
-        // 半透明底：不透明度可在設定調整（預設 40%，不擋畫面）；
-        // 慶祝時閃爍；開啟「減少動態效果」時改用靜態亮色提示。
-        final o = widget.controller.config.backgroundOpacity.clamp(0.05, 1.0);
-        final base = Color.alphaBlend(
-          widget.accent.withValues(alpha: 0.10),
-          Colors.white.withValues(alpha: o),
-        );
-        final lit = Color.alphaBlend(
-          widget.accent.withValues(alpha: 0.32),
-          Colors.white.withValues(alpha: (o + 0.16).clamp(0.0, 1.0)),
-        );
+        // 背景由原生玻璃層（macos_window_utils subview）負責，
+        // 不透明度滑桿直接控制原生玻璃強度；Flutter 層保持透明，
+        // 只在慶祝時疊一層階段色的脈動（尊重「減少動態效果」）。
         final celebrating = widget.controller.celebrating && !_reduceMotion;
-        return ColoredBox(
-          color: Color.lerp(base, lit, celebrating ? _flash.value : 0.0)!,
-          child: child,
-        );
+        final veil = celebrating
+            ? widget.accent.withValues(alpha: 0.30 * _flash.value)
+            : const Color(0x00000000);
+        return ColoredBox(color: veil, child: child);
       },
       child: widget.child,
     );

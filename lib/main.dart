@@ -23,10 +23,13 @@ final String? _webFontFamily =
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  // 桌面平台：先把視窗設定成「螢幕最上方、永遠置頂」的小橫條。
-  await WindowService.init();
   final preferences =
       PreferencesService(await SharedPreferences.getInstance());
+  // 桌面平台：先把視窗設定成「螢幕最上方、永遠置頂」的透明玻璃小橫條
+  // （玻璃強度跟著設定的背景不透明度）
+  await WindowService.init(
+    glassStrength: preferences.loadConfig().backgroundOpacity,
+  );
   final controller = PomodoroController(
     preferences: preferences,
     alerts: AudioAlertService(),

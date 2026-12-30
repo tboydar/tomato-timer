@@ -1,7 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
-import 'package:macos_window_utils/window_manipulator.dart';
+import 'package:macos_window_utils/macos_window_utils.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:window_manager/window_manager.dart';
 
@@ -19,7 +19,13 @@ class WindowService {
   /// 避免在測試環境或非桌面平台碰到 MissingPluginException。
   static bool _ready = false;
 
-  static Future<void> init() async {
+  /// 原生玻璃層強度（設定滑桿即時控制）。
+  static double _glassStrength = 0.4;
+
+  /// 原生玻璃 subview 的 ID（addVisualEffectSubview 回傳）。
+  static int? _glassSubviewId;
+
+  static Future<void> init({double glassStrength = 0.4}) async {
     if (!isDesktop) return;
     try {
       await windowManager.ensureInitialized();
@@ -54,6 +60,21 @@ class WindowService {
       try {
         await WindowManipulator.initialize();
         await WindowManipulator.setWindowBackgroundColorToClear();
+        // 原生玻璃 subview：frame 開得比視窗大（y 從底部起算），
+        // 任何視窗尺寸都完全覆蓋，免處理 resize。強度由滑桿即時控制。
+        _glassStrength = glassStrength.clamp(0.02, 1.0);
+        _glassSubviewId = await WindowManipulator.addVisualEffectSubview(
+          VisualEffectSubviewProperties(
+            frameX: 0,
+            frameY: 0,
+            frameWidth: 420,
+            frameHeight: 2000,
+            alphaValue: _glassStrength,
+            cornerRadius: 14,
+            material: NSVisualEffectViewMaterial.hudWindow,
+            state: NSVisualEffectViewState.active,
+          ),
+        );
       } catch (e) {
         debugPrint('macos_window_utils 透明化失敗：$e');
       }
@@ -91,6 +112,19 @@ class WindowService {
     if (!_ready) return;
     try {
       await windowManager.setSize(size);
+    } catch (_) {}
+  }
+
+  /// 設定滑桿即時調整原生玻璃強度。
+  static Future<void> setGlassStrength(double strength) async {
+    _glassStrength = strength.clamp(0.02, 1.0);
+    final id = _glassSubviewId;
+    if (!_ready || id == null) return;
+    try {
+      await WindowManipulator.updateVisualEffectSubviewProperties(
+        id,
+        VisualEffectSubviewProperties(alphaValue: _glassStrength),
+      );
     } catch (_) {}
   }
 }

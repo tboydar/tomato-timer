@@ -21,6 +21,9 @@ class SettingsPanel extends StatelessWidget {
       {bool persist = true}) {
     unawaited(controller
         .updateConfig(updater(controller.config), persist: persist));
+    // 原生玻璃強度跟著最新設定即時變化
+    unawaited(WindowService.setGlassStrength(
+        controller.config.backgroundOpacity));
   }
 
   @override

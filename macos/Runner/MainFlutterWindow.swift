@@ -24,6 +24,10 @@ class MainFlutterWindow: NSWindow {
     glass.autoresizingMask = [.width, .height]
     self.contentView?.addSubview(glass, positioned: .below, relativeTo: nil)
 
+    // 全螢幕 app 也浮在上面：加入所有空間（Space）+ 全螢幕輔助視窗
+    self.collectionBehavior.insert(.canJoinAllSpaces)
+    self.collectionBehavior.insert(.fullScreenAuxiliary)
+
     RegisterGeneratedPlugins(registry: flutterViewController)
 
     super.awakeFromNib()
