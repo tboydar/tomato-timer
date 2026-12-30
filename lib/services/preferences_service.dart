@@ -23,6 +23,18 @@ class PreferencesService {
   static const _kCompletedFocusCount = 'completedFocusCount';
   static const _kCompletedCountDate = 'completedCountDate';
 
+  /// 防呆讀取 double：偏好檔可能被外部工具寫成字串或 int
+  ///（例如 `defaults write -string`），直接 getDouble 會炸掉整個 app。
+  double _safeDouble(String key, double fallback) {
+    try {
+      final v = _prefs.get(key);
+      if (v is double) return v;
+      if (v is int) return v.toDouble();
+      if (v is String) return double.tryParse(v) ?? fallback;
+    } catch (_) {}
+    return fallback;
+  }
+
   PomodoroConfig loadConfig() => PomodoroConfig(
         focusMinutes: _prefs.getInt(_kFocusMinutes) ?? 25,
         shortBreakMinutes: _prefs.getInt(_kShortBreakMinutes) ?? 5,
@@ -31,7 +43,7 @@ class PreferencesService {
         autoStartNext: _prefs.getBool(_kAutoStartNext) ?? true,
         soundEnabled: _prefs.getBool(_kSoundEnabled) ?? false,
         backgroundOpacity:
-            (_prefs.getDouble(_kBackgroundOpacity) ?? 0.40).clamp(0.05, 1.0),
+            _safeDouble(_kBackgroundOpacity, 0.40).clamp(0.0, 1.0),
       );
 
   /// 寫入失敗（磁碟滿、平台限制）不應炸回呼叫端：記憶體狀態已更新，

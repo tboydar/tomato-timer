@@ -8,21 +8,11 @@ class MainFlutterWindow: NSWindow {
     self.contentViewController = flutterViewController
     self.setFrame(windowFrame, display: true)
 
-    // 透明視窗（最終方案）：Flutter 引擎 surface 是不透明的（引擎層限制），
-    // 清透玻璃做不到；改用 macOS 通知中心式「白色薄玻璃」—
-    // NSVisualEffectView .titlebar 材質 alpha 0.7：玻璃感明顯、
-    // 背後內容隱約透出、深色文字清晰可讀。
+    // 透明視窗：Dart 端 windowManager.setAsFrameless() +
+    // macos_window_utils.setWindowBackgroundColorToClear() 讓引擎 surface 透明；
+    // 玻璃霧面由原生 subview 負責，強度由設定滑桿即時控制（0% = 全透）。
     self.isOpaque = false
     self.backgroundColor = NSColor.clear
-
-    let glass = NSVisualEffectView(frame: NSRect(origin: .zero, size: windowFrame.size))
-    glass.material = .titlebar
-    glass.blendingMode = .behindWindow
-    glass.state = .followsWindowActiveState
-    glass.wantsLayer = true
-    glass.alphaValue = 0.7
-    glass.autoresizingMask = [.width, .height]
-    self.contentView?.addSubview(glass, positioned: .below, relativeTo: nil)
 
     // 全螢幕 app 也浮在上面：加入所有空間（Space）+ 全螢幕輔助視窗
     self.collectionBehavior.insert(.canJoinAllSpaces)

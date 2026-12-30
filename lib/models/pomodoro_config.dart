@@ -53,7 +53,7 @@ class PomodoroConfig {
       roundsBeforeLongBreak: roundsBeforeLongBreak.clamp(1, 12),
       autoStartNext: autoStartNext,
       soundEnabled: soundEnabled,
-      backgroundOpacity: backgroundOpacity.clamp(0.05, 1.0),
+      backgroundOpacity: backgroundOpacity.clamp(0.0, 1.0),
     );
   }
 

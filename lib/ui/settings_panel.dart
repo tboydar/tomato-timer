@@ -185,10 +185,10 @@ class _OpacityTile extends StatelessWidget {
           ),
         ),
         Slider(
-          value: opacity.clamp(0.05, 1.0),
-          min: 0.05,
+          value: opacity.clamp(0.0, 1.0),
+          min: 0.0,
           max: 1.0,
-          divisions: 19,
+          divisions: 20,
           label: '$percent %',
           onChanged: onChanged,
           onChangeEnd: onChangeEnd,

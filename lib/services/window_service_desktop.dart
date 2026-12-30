@@ -62,7 +62,7 @@ class WindowService {
         await WindowManipulator.setWindowBackgroundColorToClear();
         // 原生玻璃 subview：frame 開得比視窗大（y 從底部起算），
         // 任何視窗尺寸都完全覆蓋，免處理 resize。強度由滑桿即時控制。
-        _glassStrength = glassStrength.clamp(0.02, 1.0);
+        _glassStrength = glassStrength.clamp(0.0, 1.0);
         _glassSubviewId = await WindowManipulator.addVisualEffectSubview(
           VisualEffectSubviewProperties(
             frameX: 0,
@@ -115,9 +115,9 @@ class WindowService {
     } catch (_) {}
   }
 
-  /// 設定滑桿即時調整原生玻璃強度。
+  /// 設定滑桿即時調整原生玻璃強度（0 = 全透，完全沒有霧面）。
   static Future<void> setGlassStrength(double strength) async {
-    _glassStrength = strength.clamp(0.02, 1.0);
+    _glassStrength = strength.clamp(0.0, 1.0);
     final id = _glassSubviewId;
     if (!_ready || id == null) return;
     try {
