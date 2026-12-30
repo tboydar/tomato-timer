@@ -26,7 +26,7 @@ class PreferencesService {
         longBreakMinutes: _prefs.getInt(_kLongBreakMinutes) ?? 15,
         roundsBeforeLongBreak: _prefs.getInt(_kRoundsBeforeLongBreak) ?? 4,
         autoStartNext: _prefs.getBool(_kAutoStartNext) ?? true,
-        soundEnabled: _prefs.getBool(_kSoundEnabled) ?? true,
+        soundEnabled: _prefs.getBool(_kSoundEnabled) ?? false,
       );
 
   Future<void> saveConfig(PomodoroConfig config) async {

@@ -24,8 +24,8 @@ class WindowService {
     await windowManager.ensureInitialized();
     await windowManager.waitUntilReadyToShow(
       const WindowOptions(
-        size: Size(420, 68),
-        minimumSize: Size(380, 60),
+        size: Size(420, 60),
+        minimumSize: Size(340, 52),
         alwaysOnTop: true,
         title: '蕃茄鐘 Tomato Timer',
         titleBarStyle: TitleBarStyle.hidden,

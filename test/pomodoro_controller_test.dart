@@ -23,7 +23,11 @@ void main() {
     final fake = _FakeAlerts();
     final controller = await _makeController(fake);
     await controller.updateConfig(
-      controller.config.copyWith(focusMinutes: 1, autoStartNext: false),
+      controller.config.copyWith(
+        focusMinutes: 1,
+        autoStartNext: false,
+        soundEnabled: true,
+      ),
     );
 
     controller.start();
@@ -35,13 +39,18 @@ void main() {
     expect(controller.completedFocusCount, 1);
     expect(controller.running, isFalse, reason: 'autoStartNext 關閉時應暫停');
     expect(fake.chimes, 1);
+    expect(controller.celebrating, isTrue, reason: '時間到應該進入閃爍慶祝');
   });
 
   test('完成第 4 顆蕃茄後進入長休', () async {
     final fake = _FakeAlerts();
     final controller = await _makeController(fake);
     await controller.updateConfig(
-      controller.config.copyWith(focusMinutes: 1, autoStartNext: true),
+      controller.config.copyWith(
+        focusMinutes: 1,
+        autoStartNext: true,
+        soundEnabled: true,
+      ),
     );
 
     for (var round = 1; round <= 4; round++) {

@@ -115,7 +115,7 @@ class _TimerHomePageState extends State<TimerHomePage> {
   Future<void> _closeSettings() async {
     if (WindowService.isDesktop) {
       setState(() => _settingsOpen = false);
-      await WindowService.setSize(const Size(420, 68));
+      await WindowService.setSize(const Size(420, 60));
     } else {
       Navigator.of(context).maybePop();
     }

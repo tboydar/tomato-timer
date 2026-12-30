@@ -33,6 +33,11 @@ class PomodoroController extends ChangeNotifier {
   bool running = false;
   int completedFocusCount = 0;
 
+  /// 階段自動結束後的短暫慶祝狀態（介面會閃爍 🎉）。
+  bool get celebrating => _celebrating;
+  bool _celebrating = false;
+  Timer? _celebrateTimer;
+
   Timer? _ticker;
 
   static String todayKey([DateTime? now]) {
@@ -119,6 +124,13 @@ class PomodoroController extends ChangeNotifier {
         completedFocusCount += 1;
         unawaited(_preferences.saveProgress(completedFocusCount, todayKey()));
       }
+      // 閃爍慶祝 2 秒
+      _celebrating = true;
+      _celebrateTimer?.cancel();
+      _celebrateTimer = Timer(const Duration(seconds: 2), () {
+        _celebrating = false;
+        notifyListeners();
+      });
     }
     final next = _nextPhase();
     phase = next;
@@ -137,6 +149,7 @@ class PomodoroController extends ChangeNotifier {
   @override
   void dispose() {
     _ticker?.cancel();
+    _celebrateTimer?.cancel();
     super.dispose();
   }
 }

@@ -5,9 +5,10 @@ import '../services/window_service.dart';
 import '../state/pomodoro_controller.dart';
 import 'phase_colors.dart';
 
-/// 桌面版：釘在螢幕最上方的置頂橫條。
+/// 桌面版：釘在螢幕最上方的置頂橫條（緊湊版）。
 ///
-/// 沒有標題列，整條都可拖曳移動；雙擊可開始 / 暫停。
+/// 沒有標題列，整條都可拖曳移動；雙擊可開始 / 暫停；
+/// 時間到時背景會可愛地閃爍 🎉。
 class TimerBar extends StatelessWidget {
   const TimerBar({
     super.key,
@@ -25,43 +26,41 @@ class TimerBar extends StatelessWidget {
       builder: (context, _) {
         final colorScheme = Theme.of(context).colorScheme;
         final accent = phaseColor(controller.phase);
-        final background = Color.alphaBlend(
-          accent.withValues(alpha: 0.10),
-          colorScheme.surface,
-        );
-        return GestureDetector(
-          onPanStart: (_) => WindowService.startDragging(),
-          onDoubleTap: controller.toggle,
+        return _FlashBackground(
+          controller: controller,
+          accent: accent,
+          surface: colorScheme.surface,
           child: Stack(
             children: [
-              Positioned.fill(child: ColoredBox(color: background)),
               Positioned(
-                left: 14,
-                right: 8,
+                left: 12,
+                right: 4,
                 top: 0,
-                bottom: 3,
+                bottom: 2,
                 child: Row(
                   children: [
                     Text(
                       controller.phase.emoji,
-                      style: const TextStyle(fontSize: 18),
+                      style: const TextStyle(fontSize: 14),
                     ),
-                    const SizedBox(width: 6),
+                    const SizedBox(width: 5),
                     Text(
-                      controller.phase.label,
+                      controller.celebrating
+                          ? '${controller.phase.label} 🎉'
+                          : controller.phase.label,
                       style: TextStyle(
-                        fontSize: 12,
+                        fontSize: 11,
                         fontWeight: FontWeight.w600,
                         color: colorScheme.onSurface.withValues(alpha: 0.7),
                       ),
                     ),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: 6),
                     Expanded(
                       child: Center(
                         child: Text(
                           controller.remainingLabel,
                           style: TextStyle(
-                            fontSize: 28,
+                            fontSize: 21,
                             fontWeight: FontWeight.w700,
                             height: 1.0,
                             color: accent,
@@ -70,31 +69,27 @@ class TimerBar extends StatelessWidget {
                         ),
                       ),
                     ),
-                    IconButton.filledTonal(
-                      onPressed: controller.toggle,
+                    _barIcon(
+                      controller.running ? Icons.pause : Icons.play_arrow,
                       tooltip: controller.running ? '暫停' : '開始',
-                      visualDensity: VisualDensity.compact,
-                      icon: Icon(
-                        controller.running ? Icons.pause : Icons.play_arrow,
-                      ),
+                      onPressed: controller.toggle,
+                      accent: accent,
+                      filled: true,
                     ),
-                    IconButton(
-                      onPressed: controller.resetPhase,
+                    _barIcon(
+                      Icons.restart_alt,
                       tooltip: '重設',
-                      visualDensity: VisualDensity.compact,
-                      icon: const Icon(Icons.restart_alt),
+                      onPressed: controller.resetPhase,
                     ),
-                    IconButton(
-                      onPressed: controller.skipPhase,
+                    _barIcon(
+                      Icons.skip_next,
                       tooltip: '跳過',
-                      visualDensity: VisualDensity.compact,
-                      icon: const Icon(Icons.skip_next),
+                      onPressed: controller.skipPhase,
                     ),
-                    IconButton(
-                      onPressed: onOpenSettings,
+                    _barIcon(
+                      Icons.tune,
                       tooltip: '設定',
-                      visualDensity: VisualDensity.compact,
-                      icon: const Icon(Icons.tune),
+                      onPressed: onOpenSettings,
                     ),
                   ],
                 ),
@@ -105,7 +100,7 @@ class TimerBar extends StatelessWidget {
                 bottom: 0,
                 child: LinearProgressIndicator(
                   value: controller.progress,
-                  minHeight: 3,
+                  minHeight: 2,
                   color: accent,
                   backgroundColor: Colors.transparent,
                 ),
@@ -114,6 +109,113 @@ class TimerBar extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+
+  Widget _barIcon(
+    IconData icon, {
+    required String tooltip,
+    VoidCallback? onPressed,
+    Color? accent,
+    bool filled = false,
+  }) {
+    const density = VisualDensity(horizontal: -4, vertical: -4);
+    if (filled) {
+      return IconButton.filledTonal(
+        onPressed: onPressed,
+        tooltip: tooltip,
+        visualDensity: density,
+        iconSize: 18,
+        icon: Icon(icon),
+      );
+    }
+    return IconButton(
+      onPressed: onPressed,
+      tooltip: tooltip,
+      visualDensity: density,
+      iconSize: 18,
+      icon: Icon(icon),
+    );
+  }
+}
+
+/// 時間到時，背景以階段色輕輕閃爍幾下 🎉
+class _FlashBackground extends StatefulWidget {
+  const _FlashBackground({
+    required this.controller,
+    required this.accent,
+    required this.surface,
+    required this.child,
+  });
+
+  final PomodoroController controller;
+  final Color accent;
+  final Color surface;
+  final Widget child;
+
+  @override
+  State<_FlashBackground> createState() => _FlashBackgroundState();
+}
+
+class _FlashBackgroundState extends State<_FlashBackground>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _flash = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 380),
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    widget.controller.addListener(_sync);
+    _sync();
+  }
+
+  @override
+  void didUpdateWidget(_FlashBackground oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_sync);
+      widget.controller.addListener(_sync);
+      _sync();
+    }
+  }
+
+  void _sync() {
+    if (widget.controller.celebrating) {
+      _flash.repeat(reverse: true);
+    } else {
+      _flash.stop();
+      _flash.value = 0;
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_sync);
+    _flash.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _flash,
+      builder: (context, child) {
+        final base = Color.alphaBlend(
+          widget.accent.withValues(alpha: 0.10),
+          widget.surface,
+        );
+        final lit = Color.alphaBlend(
+          widget.accent.withValues(alpha: 0.38),
+          widget.surface,
+        );
+        return ColoredBox(
+          color: Color.lerp(base, lit, _flash.value)!,
+          child: child,
+        );
+      },
+      child: widget.child,
     );
   }
 }

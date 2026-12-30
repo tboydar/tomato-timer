@@ -8,7 +8,7 @@ class PomodoroConfig {
     this.longBreakMinutes = 15,
     this.roundsBeforeLongBreak = 4,
     this.autoStartNext = true,
-    this.soundEnabled = true,
+    this.soundEnabled = false,
   });
 
   /// 專注時長（分鐘）。
@@ -26,7 +26,7 @@ class PomodoroConfig {
   /// 階段結束後自動開始下一階段。
   final bool autoStartNext;
 
-  /// 階段結束時是否播放提示音。
+  /// 階段結束時是否播放提示音（預設關閉，改用可愛的閃爍提醒）。
   final bool soundEnabled;
 
   /// 各階段對應的時長。
