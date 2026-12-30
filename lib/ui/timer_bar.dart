@@ -3,10 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import '../models/timer_phase.dart';
 import '../services/window_service.dart';
 import '../state/pomodoro_controller.dart';
-import 'hourglass.dart';
 import 'phase_colors.dart';
 import 'src/break_activity.dart';
-import 'taipei_101.dart';
 import 'work_scene.dart';
 
 /// 桌面版：釘在螢幕最上方的置頂橫條（透明背景，不擋畫面）。
@@ -178,25 +176,22 @@ class TimerBar extends StatelessWidget {
             ],
           );
         } else {
-          final viz = showTower
-              ? Taipei101(
-                  progress: visualProgress,
-                  celebrating: controller.celebrating,
-                  width: 27,
-                  accent: accent,
-                  dim: dim,
-                  onTap: onToggleExpanded,
-                )
-              : Hourglass(
-                  progress: visualProgress,
-                  running: controller.running,
-                  width: 27,
-                  accent: accent,
-                  dim: dim,
-                  onTap: onToggleExpanded,
-                );
+          // 緊湊模式也放迷你 3D 場景：工人隨時在動，一眼看到生命感
+          final viz = WorkScene(
+            progress: visualProgress,
+            running: controller.running,
+            isFocus: showTower,
+            celebrating: controller.celebrating,
+            accent: accent,
+            ink: ink,
+            dim: dim,
+            width: 46,
+            height: 34,
+            onTap: onToggleExpanded,
+          );
           content = Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10),
+            // 上緣 16px 淨空給 macOS 紅綠燈按鈕
+            padding: const EdgeInsets.fromLTRB(10, 16, 10, 4),
             child: Row(
               children: [
                 SizedBox(width: 40, child: Center(child: viz)),

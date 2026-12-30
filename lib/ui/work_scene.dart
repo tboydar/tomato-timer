@@ -26,6 +26,7 @@ class WorkScene extends StatefulWidget {
     required this.dim,
     this.width = 300,
     this.height = 130,
+    this.onTap,
   });
 
   final double progress;
@@ -37,6 +38,9 @@ class WorkScene extends StatefulWidget {
   final Color dim;
   final double width;
   final double height;
+
+  /// 點擊場景（例如緊湊模式點了展開大視圖）。
+  final VoidCallback? onTap;
 
   @override
   State<WorkScene> createState() => _WorkSceneState();
@@ -56,7 +60,7 @@ class _WorkSceneState extends State<WorkScene>
   Widget build(BuildContext context) {
     final animate = !MediaQuery.disableAnimationsOf(context);
     _motion.sync(widget, animate, BreakClock.of(context));
-    return SizedBox(
+    final scene = SizedBox(
       width: widget.width,
       height: widget.height,
       child: FittedBox(
@@ -90,6 +94,8 @@ class _WorkSceneState extends State<WorkScene>
         ),
       ),
     );
+    if (widget.onTap == null) return scene;
+    return GestureDetector(onTap: widget.onTap, child: scene);
   }
 }
 

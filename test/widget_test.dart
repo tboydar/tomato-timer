@@ -11,7 +11,6 @@ import 'package:tomato_timer/services/alert_service.dart';
 import 'package:tomato_timer/services/preferences_service.dart';
 import 'package:tomato_timer/state/pomodoro_controller.dart';
 import 'package:tomato_timer/ui/hourglass.dart';
-import 'package:tomato_timer/ui/taipei_101.dart';
 import 'package:tomato_timer/ui/timer_bar.dart';
 import 'package:tomato_timer/ui/work_scene.dart';
 
@@ -78,7 +77,7 @@ void main() {
     addTearDown(controller.dispose);
     await tester.pumpWidget(TomatoTimerApp(controller: controller));
     expect(tester.getSize(find.byType(TimerBar)), const Size(420, 60));
-    await tester.tap(find.byType(Taipei101));
+    await tester.tap(find.byType(WorkScene).first);
     await tester.pump(const Duration(milliseconds: 350));
     tester.view.physicalSize = const Size(420, 180);
     await tester.pump();
@@ -88,7 +87,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 350));
     tester.view.physicalSize = const Size(420, 60);
     await tester.pump();
-    expect(find.byType(Taipei101), findsOneWidget);
+    expect(find.byType(WorkScene), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

@@ -31,6 +31,9 @@ dependencies:
   flutter:
     sdk: flutter
 
+  # Web 版中文字型（CanvasKit 無系統字型備援）
+  google_fonts: ^6.2.1
+
   material_ui: ^1.14.0
   # 桌面視窗控制：置頂、無標題列、貼齊螢幕最上方
   window_manager: ^0.4.0

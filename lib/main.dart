@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -40,6 +41,8 @@ class TomatoTimerApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         useMaterial3: true,
+        // Web 版 CanvasKit 沒有系統字型備援，中文字需帶 Noto Sans TC
+        fontFamily: kIsWeb ? GoogleFonts.notoSansTc().fontFamily : null,
         colorScheme: ColorScheme.fromSeed(seedColor: _seedColor),
         scaffoldBackgroundColor:
             WindowService.isDesktop ? Colors.transparent : null,
