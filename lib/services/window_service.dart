@@ -1,0 +1,57 @@
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:window_manager/window_manager.dart';
+
+/// 桌面視窗管理：把主視窗變成「釘在螢幕最上方、永遠置頂」的小橫條。
+///
+/// 行動裝置與 Web 沒有視窗系統，所有方法都是 no-op。
+class WindowService {
+  WindowService._();
+
+  /// 是否為有視窗系統的桌面平台。
+  static bool get isDesktop =>
+      !kIsWeb &&
+      (Platform.isMacOS || Platform.isWindows || Platform.isLinux);
+
+  /// 只有在 [init] 成功執行過後才允許呼叫 window_manager API，
+  /// 避免在測試環境或非桌面平台碰到 MissingPluginException。
+  static bool _ready = false;
+
+  static Future<void> init() async {
+    if (!isDesktop) return;
+    await windowManager.ensureInitialized();
+    await windowManager.waitUntilReadyToShow(
+      const WindowOptions(
+        size: Size(420, 68),
+        minimumSize: Size(380, 60),
+        alwaysOnTop: true,
+        title: '蕃茄鐘 Tomato Timer',
+        titleBarStyle: TitleBarStyle.hidden,
+      ),
+      () async {
+        await windowManager.setAlwaysOnTop(true);
+        await windowManager.setAlignment(Alignment.topCenter);
+        await windowManager.setResizable(false);
+        await windowManager.show();
+      },
+    );
+    _ready = true;
+  }
+
+  /// 讓使用者可以拖曳整條視窗（橫條本身沒有標題列）。
+  static Future<void> startDragging() async {
+    if (_ready) await windowManager.startDragging();
+  }
+
+  /// 同步倒數到視窗標題（工作列 / Command-Tab 也看得到）。
+  static Future<void> setTitle(String title) async {
+    if (_ready) await windowManager.setTitle(title);
+  }
+
+  /// 切換設定面板時改變視窗高度。
+  static Future<void> setSize(Size size) async {
+    if (_ready) await windowManager.setSize(size);
+  }
+}

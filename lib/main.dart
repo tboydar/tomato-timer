@@ -1,0 +1,146 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'services/alert_service.dart';
+import 'services/preferences_service.dart';
+import 'services/window_service.dart';
+import 'state/pomodoro_controller.dart';
+import 'ui/settings_panel.dart';
+import 'ui/timer_bar.dart';
+import 'ui/timer_card.dart';
+
+const _seedColor = Color(0xFFE53935);
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  // 桌面平台：先把視窗設定成「螢幕最上方、永遠置頂」的小橫條。
+  await WindowService.init();
+  final preferences =
+      PreferencesService(await SharedPreferences.getInstance());
+  final controller = PomodoroController(
+    preferences: preferences,
+    alerts: AudioAlertService(),
+  );
+  runApp(TomatoTimerApp(controller: controller));
+}
+
+class TomatoTimerApp extends StatelessWidget {
+  const TomatoTimerApp({super.key, required this.controller});
+
+  final PomodoroController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: '蕃茄鐘 Tomato Timer',
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(
+        useMaterial3: true,
+        colorScheme: ColorScheme.fromSeed(seedColor: _seedColor),
+      ),
+      home: TimerHomePage(controller: controller),
+    );
+  }
+}
+
+class TimerHomePage extends StatefulWidget {
+  const TimerHomePage({super.key, required this.controller});
+
+  final PomodoroController controller;
+
+  @override
+  State<TimerHomePage> createState() => _TimerHomePageState();
+}
+
+class _TimerHomePageState extends State<TimerHomePage> {
+  bool _settingsOpen = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.controller.addListener(_syncTitle);
+    _syncTitle();
+  }
+
+  @override
+  void didUpdateWidget(TimerHomePage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_syncTitle);
+      widget.controller.addListener(_syncTitle);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_syncTitle);
+    super.dispose();
+  }
+
+  /// 讓倒數同步顯示在視窗標題（桌面）/ 分頁標題（Web）。
+  void _syncTitle() {
+    final title = widget.controller.windowTitle;
+    unawaited(WindowService.setTitle(title));
+    if (kIsWeb) {
+      SystemChrome.setApplicationSwitcherDescription(
+        ApplicationSwitcherDescription(
+          label: title,
+          primaryColor: _seedColor.value,
+        ),
+      );
+    }
+  }
+
+  Future<void> _openSettings() async {
+    if (WindowService.isDesktop) {
+      // 把置頂橫條暫時拉高，塞進設定面板。
+      await WindowService.setSize(const Size(420, 360));
+      setState(() => _settingsOpen = true);
+    } else {
+      await showModalBottomSheet<void>(
+        context: context,
+        showDragHandle: true,
+        builder: (_) => SettingsPanel(
+          controller: widget.controller,
+          onClose: () => Navigator.of(context).maybePop(),
+        ),
+      );
+    }
+  }
+
+  Future<void> _closeSettings() async {
+    if (WindowService.isDesktop) {
+      setState(() => _settingsOpen = false);
+      await WindowService.setSize(const Size(420, 68));
+    } else {
+      Navigator.of(context).maybePop();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (WindowService.isDesktop) {
+      return Scaffold(
+        body: _settingsOpen
+            ? SettingsPanel(
+                controller: widget.controller,
+                onClose: _closeSettings,
+              )
+            : TimerBar(
+                controller: widget.controller,
+                onOpenSettings: _openSettings,
+              ),
+      );
+    }
+    return Scaffold(
+      body: TimerCard(
+        controller: widget.controller,
+        onOpenSettings: _openSettings,
+      ),
+    );
+  }
+}

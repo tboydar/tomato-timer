@@ -1,0 +1,171 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+
+import '../models/pomodoro_config.dart';
+import '../state/pomodoro_controller.dart';
+
+/// 設定面板：桌面版直接展開在置頂橫條裡；行動 / Web 用 bottom sheet。
+class SettingsPanel extends StatelessWidget {
+  const SettingsPanel({
+    super.key,
+    required this.controller,
+    this.onClose,
+  });
+
+  final PomodoroController controller;
+  final VoidCallback? onClose;
+
+  void _update(PomodoroConfig Function(PomodoroConfig config) updater) {
+    unawaited(controller.updateConfig(updater(controller.config)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: controller,
+      builder: (context, _) {
+        final config = controller.config;
+        final colorScheme = Theme.of(context).colorScheme;
+        return Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 12, 8, 12),
+              child: Row(
+                children: [
+                  Text(
+                    '設定',
+                    style: Theme.of(context)
+                        .textTheme
+                        .titleMedium
+                        ?.copyWith(fontWeight: FontWeight.w600),
+                  ),
+                  const Spacer(),
+                  if (onClose != null)
+                    IconButton(
+                      icon: const Icon(Icons.close),
+                      tooltip: '關閉設定',
+                      onPressed: onClose,
+                    ),
+                ],
+              ),
+            ),
+            const Divider(height: 1),
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                children: [
+                  _DurationTile(
+                    label: '專注時長',
+                    minutes: config.focusMinutes,
+                    min: 5,
+                    max: 60,
+                    onChanged: (m) =>
+                        _update((c) => c.copyWith(focusMinutes: m)),
+                  ),
+                  _DurationTile(
+                    label: '小歇時長',
+                    minutes: config.shortBreakMinutes,
+                    min: 1,
+                    max: 15,
+                    onChanged: (m) =>
+                        _update((c) => c.copyWith(shortBreakMinutes: m)),
+                  ),
+                  _DurationTile(
+                    label: '長休時長',
+                    minutes: config.longBreakMinutes,
+                    min: 10,
+                    max: 40,
+                    onChanged: (m) =>
+                        _update((c) => c.copyWith(longBreakMinutes: m)),
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('自動開始下一階段'),
+                    value: config.autoStartNext,
+                    onChanged: (v) => _update((c) => c.copyWith(autoStartNext: v)),
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('階段結束播放音效'),
+                    value: config.soundEnabled,
+                    onChanged: (v) => _update((c) => c.copyWith(soundEnabled: v)),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8, left: 4),
+                    child: Text(
+                      '完成 ${config.roundsBeforeLongBreak} 輪專注後，會自動安排一次長休。',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: colorScheme.onSurface.withValues(alpha: 0.55),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _DurationTile extends StatelessWidget {
+  const _DurationTile({
+    required this.label,
+    required this.minutes,
+    required this.min,
+    required this.max,
+    required this.onChanged,
+  });
+
+  final String label;
+  final int minutes;
+  final int min;
+  final int max;
+  final ValueChanged<int> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(top: 12, left: 4),
+          child: Row(
+            children: [
+              Text(label),
+              const Spacer(),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: colorScheme.secondaryContainer,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  '$minutes 分',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: colorScheme.onSecondaryContainer,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        Slider(
+          value: minutes.toDouble().clamp(min.toDouble(), max.toDouble()),
+          min: min.toDouble(),
+          max: max.toDouble(),
+          divisions: max - min,
+          label: '$minutes 分',
+          onChanged: (v) => onChanged(v.round()),
+        ),
+      ],
+    );
+  }
+}
