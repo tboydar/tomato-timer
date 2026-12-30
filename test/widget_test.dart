@@ -17,6 +17,9 @@ import 'package:tomato_timer/ui/work_scene.dart';
 class _FakeAlerts implements AlertService {
   @override
   Future<void> chime() async {}
+
+  @override
+  Future<void> dispose() async {}
 }
 
 Future<PomodoroController> _makeController() async {

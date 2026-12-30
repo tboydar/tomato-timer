@@ -19,3 +19,5 @@ jobs:
       - run: flutter pub get
       - run: flutter analyze
       - run: flutter test
+      # Web 建置在 ubuntu 即可驗證（macOS 打包需 macOS runner）
+      - run: flutter build web --release --base-href /tomato-timer/

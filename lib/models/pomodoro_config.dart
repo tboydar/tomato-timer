@@ -42,6 +42,21 @@ class PomodoroConfig {
         },
       );
 
+  /// 回到安全範圍內的設定：髒資料（手改偏好檔、舊版殘留）不會讓
+  /// 計時器發瘋（例如 roundsBeforeLongBreak = 0 會在取餘數時除以零）。
+  PomodoroConfig normalized() {
+    int clampMinutes(int v) => v.clamp(1, 180);
+    return PomodoroConfig(
+      focusMinutes: clampMinutes(focusMinutes),
+      shortBreakMinutes: clampMinutes(shortBreakMinutes),
+      longBreakMinutes: clampMinutes(longBreakMinutes),
+      roundsBeforeLongBreak: roundsBeforeLongBreak.clamp(1, 12),
+      autoStartNext: autoStartNext,
+      soundEnabled: soundEnabled,
+      backgroundOpacity: backgroundOpacity.clamp(0.05, 1.0),
+    );
+  }
+
   PomodoroConfig copyWith({
     int? focusMinutes,
     int? shortBreakMinutes,

@@ -134,6 +134,8 @@ class BreakPose {
   Offset knee(int side) {
     final joint = hip.translate(-side * 3.4, side * 1.35);
     final leg = heel(side) - joint;
+    // 髖與腳跟幾乎重合時 distance 會是 0，除以零會讓膝蓋飛出畫面一幀
+    if (leg.distance < 1e-6) return joint + leg * 0.5;
     final bend = math.sqrt(
       math.max(0, 18.25 * 18.25 - leg.distanceSquared / 4),
     );

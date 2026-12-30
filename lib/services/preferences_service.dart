@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/pomodoro_config.dart';
@@ -32,14 +33,21 @@ class PreferencesService {
             (_prefs.getDouble(_kBackgroundOpacity) ?? 0.40).clamp(0.05, 1.0),
       );
 
+  /// 寫入失敗（磁碟滿、平台限制）不應炸回呼叫端：記憶體狀態已更新，
+  /// 失敗只影響持久化，記 log 便於追蹤。
   Future<void> saveConfig(PomodoroConfig config) async {
-    await _prefs.setInt(_kFocusMinutes, config.focusMinutes);
-    await _prefs.setInt(_kShortBreakMinutes, config.shortBreakMinutes);
-    await _prefs.setInt(_kLongBreakMinutes, config.longBreakMinutes);
-    await _prefs.setInt(_kRoundsBeforeLongBreak, config.roundsBeforeLongBreak);
-    await _prefs.setBool(_kAutoStartNext, config.autoStartNext);
-    await _prefs.setBool(_kSoundEnabled, config.soundEnabled);
-    await _prefs.setDouble(_kBackgroundOpacity, config.backgroundOpacity);
+    try {
+      await _prefs.setInt(_kFocusMinutes, config.focusMinutes);
+      await _prefs.setInt(_kShortBreakMinutes, config.shortBreakMinutes);
+      await _prefs.setInt(_kLongBreakMinutes, config.longBreakMinutes);
+      await _prefs.setInt(
+          _kRoundsBeforeLongBreak, config.roundsBeforeLongBreak);
+      await _prefs.setBool(_kAutoStartNext, config.autoStartNext);
+      await _prefs.setBool(_kSoundEnabled, config.soundEnabled);
+      await _prefs.setDouble(_kBackgroundOpacity, config.backgroundOpacity);
+    } catch (e) {
+      debugPrint('設定保存失敗：$e');
+    }
   }
 
   int loadCompletedFocusCount() => _prefs.getInt(_kCompletedFocusCount) ?? 0;
@@ -47,7 +55,11 @@ class PreferencesService {
   String loadCompletedCountDate() => _prefs.getString(_kCompletedCountDate) ?? '';
 
   Future<void> saveProgress(int count, String dateKey) async {
-    await _prefs.setInt(_kCompletedFocusCount, count);
-    await _prefs.setString(_kCompletedCountDate, dateKey);
+    try {
+      await _prefs.setInt(_kCompletedFocusCount, count);
+      await _prefs.setString(_kCompletedCountDate, dateKey);
+    } catch (e) {
+      debugPrint('進度保存失敗：$e');
+    }
   }
 }

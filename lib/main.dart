@@ -16,6 +16,11 @@ import 'ui/timer_card.dart';
 
 const _seedColor = Color(0xFFE53935);
 
+/// Web 版 CanvasKit 沒有中文字型，需帶 Noto Sans TC；
+/// 只建立一次，避免每次 build 重複取字。
+final String? _webFontFamily =
+    kIsWeb ? GoogleFonts.notoSansTc().fontFamily : null;
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   // 桌面平台：先把視窗設定成「螢幕最上方、永遠置頂」的小橫條。
@@ -42,7 +47,7 @@ class TomatoTimerApp extends StatelessWidget {
       theme: ThemeData(
         useMaterial3: true,
         // Web 版 CanvasKit 沒有系統字型備援，中文字需帶 Noto Sans TC
-        fontFamily: kIsWeb ? GoogleFonts.notoSansTc().fontFamily : null,
+        fontFamily: _webFontFamily,
         colorScheme: ColorScheme.fromSeed(seedColor: _seedColor),
         scaffoldBackgroundColor:
             WindowService.isDesktop ? Colors.transparent : null,

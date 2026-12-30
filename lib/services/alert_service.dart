@@ -4,6 +4,9 @@ import 'package:flutter/foundation.dart';
 /// 階段結束時的提示音介面（測試時可以替換成假的）。
 abstract class AlertService {
   Future<void> chime();
+
+  /// 釋放底層播放器資源。
+  Future<void> dispose();
 }
 
 /// 用 audioplayers 播放內建的鐘聲（支援 macOS/Windows/iOS/Android/Web）。
@@ -20,5 +23,6 @@ class AudioAlertService implements AlertService {
     }
   }
 
+  @override
   Future<void> dispose() => _player.dispose();
 }

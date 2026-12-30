@@ -33,10 +33,17 @@ class TimerBar extends StatelessWidget {
       builder: (context, _) {
         final accent = phaseColor(controller.phase);
         final progress = controller.progress.clamp(0.0, 1.0);
-        final isFocus = controller.phase == TimerPhase.focus;
-        // 倒數已經切到下一階段，慶祝的兩秒仍顯示上一座完工的塔或翻轉中的沙漏。
-        final showTower = controller.celebrating ? !isFocus : isFocus;
-        final visualProgress = controller.celebrating ? 1.0 : progress;
+        // 慶祝的兩秒顯示「剛結束」的階段（完工的塔 / 滴完的沙漏），
+        // 由 controller 明確提供，不用目前階段反推。
+        final vizPhase = controller.celebrating
+            ? (controller.celebratedPhase ?? controller.phase)
+            : controller.phase;
+        final showTower = vizPhase == TimerPhase.focus;
+        final visualProgress =
+            controller.celebrating && controller.celebratedPhase != null
+            ? 1.0
+            : progress;
+        final sceneAccent = phaseColor(vizPhase);
         const ink = Color(0xFF293A52);
         final dim = ink.withValues(alpha: 0.22);
         final primary = Color.lerp(accent, ink, 0.16)!;
@@ -108,7 +115,7 @@ class TimerBar extends StatelessWidget {
                             phase,
                             const SizedBox(width: 12),
                             timer,
-                            if (isFocus) ...[
+                            if (showTower) ...[
                               const SizedBox(width: 12),
                               const Icon(
                                 Icons.layers_outlined,
@@ -149,20 +156,16 @@ class TimerBar extends StatelessWidget {
                     const SizedBox(width: 18),
                     Expanded(
                       child: Center(
-                        child: BreakClock(
-                          elapsed:
-                              controller.totalForPhase - controller.remaining,
-                          child: WorkScene(
-                            progress: visualProgress,
-                            running: controller.running,
-                            isFocus: showTower,
-                            celebrating: controller.celebrating,
-                            accent: accent,
-                            ink: ink,
-                            dim: dim,
-                            width: 332,
-                            height: 144,
-                          ),
+                        child: WorkScene(
+                          progress: visualProgress,
+                          running: controller.running,
+                          isFocus: showTower,
+                          celebrating: controller.celebrating,
+                          accent: sceneAccent,
+                          ink: ink,
+                          dim: dim,
+                          width: 332,
+                          height: 144,
                         ),
                       ),
                     ),
@@ -182,7 +185,7 @@ class TimerBar extends StatelessWidget {
             running: controller.running,
             isFocus: showTower,
             celebrating: controller.celebrating,
-            accent: accent,
+            accent: sceneAccent,
             ink: ink,
             dim: dim,
             width: 46,
@@ -207,22 +210,27 @@ class TimerBar extends StatelessWidget {
             ),
           );
         }
+        // BreakClock 放在兩種模式共用的高層：收合再展開時，
+        // 休息活動才會接續，而不是從頭開始。
         return GestureDetector(
           onPanStart: (_) => WindowService.startDragging(),
           onDoubleTap: controller.toggle,
-          child: _FlashBackground(
-            controller: controller,
-            accent: accent,
-            child: Column(
-              children: [
-                Expanded(child: content),
-                LinearProgressIndicator(
-                  value: progress,
-                  minHeight: 2,
-                  color: accent,
-                  backgroundColor: Colors.transparent,
-                ),
-              ],
+          child: BreakClock(
+            elapsed: controller.totalForPhase - controller.remaining,
+            child: _FlashBackground(
+              controller: controller,
+              accent: accent,
+              child: Column(
+                children: [
+                  Expanded(child: content),
+                  LinearProgressIndicator(
+                    value: progress,
+                    minHeight: 2,
+                    color: accent,
+                    backgroundColor: Colors.transparent,
+                  ),
+                ],
+              ),
             ),
           ),
         );
@@ -300,8 +308,17 @@ class _FlashBackgroundState extends State<_FlashBackground>
     }
   }
 
+  bool _reduceMotion = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _reduceMotion = MediaQuery.disableAnimationsOf(context);
+    _sync();
+  }
+
   void _sync() {
-    if (widget.controller.celebrating) {
+    if (widget.controller.celebrating && !_reduceMotion) {
       _flash.repeat(reverse: true);
     } else {
       _flash.stop();
@@ -321,9 +338,9 @@ class _FlashBackgroundState extends State<_FlashBackground>
     return AnimatedBuilder(
       animation: _flash,
       builder: (context, child) {
-        // 半透明底：不透明度可在設定調整（預設 40%，不擋畫面）
-        final o = widget.controller.config.backgroundOpacity
-            .clamp(0.05, 1.0);
+        // 半透明底：不透明度可在設定調整（預設 40%，不擋畫面）；
+        // 慶祝時閃爍；開啟「減少動態效果」時改用靜態亮色提示。
+        final o = widget.controller.config.backgroundOpacity.clamp(0.05, 1.0);
         final base = Color.alphaBlend(
           widget.accent.withValues(alpha: 0.10),
           Colors.white.withValues(alpha: o),
@@ -332,8 +349,9 @@ class _FlashBackgroundState extends State<_FlashBackground>
           widget.accent.withValues(alpha: 0.32),
           Colors.white.withValues(alpha: (o + 0.16).clamp(0.0, 1.0)),
         );
+        final celebrating = widget.controller.celebrating && !_reduceMotion;
         return ColoredBox(
-          color: Color.lerp(base, lit, _flash.value)!,
+          color: Color.lerp(base, lit, celebrating ? _flash.value : 0.0)!,
           child: child,
         );
       },

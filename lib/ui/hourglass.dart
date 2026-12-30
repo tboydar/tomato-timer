@@ -76,7 +76,7 @@ class _HourglassState extends State<Hourglass> with TickerProviderStateMixin {
       _pendingGrains = 0;
       _flip.reset();
     }
-    if (oldWidget.progress < 0.995 && widget.progress >= 0.995) {
+    if (oldWidget.progress < 0.999 && widget.progress >= 0.999) {
       _grains.clear();
       _doFlip();
     }
@@ -84,7 +84,7 @@ class _HourglassState extends State<Hourglass> with TickerProviderStateMixin {
   }
 
   void _syncFlow() {
-    final flowing = _animate && widget.running && widget.progress < 0.995;
+    final flowing = _animate && widget.running && widget.progress < 0.999;
     if (flowing && !_fall.isAnimating) {
       _last = Duration.zero;
       _fall.repeat();
@@ -132,10 +132,11 @@ class _HourglassState extends State<Hourglass> with TickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: widget.onTap ?? _doFlip,
-      behavior: HitTestBehavior.opaque,
-      child: RepaintBoundary(
+    // 手動翻轉會讓落沙方向與視覺短暫不一致，預設不響應點擊；
+    // 翻轉由「滴完」事件（progress 達標）自動觸發。
+    final glass = RepaintBoundary(
+      child: RotationTransition(
+        turns: _flip,
         child: RotationTransition(
           turns: _flip
               .drive(CurveTween(curve: Curves.easeInOutBack))
@@ -153,6 +154,12 @@ class _HourglassState extends State<Hourglass> with TickerProviderStateMixin {
           ),
         ),
       ),
+    );
+    if (widget.onTap == null) return glass;
+    return GestureDetector(
+      onTap: widget.onTap,
+      behavior: HitTestBehavior.opaque,
+      child: glass,
     );
   }
 }

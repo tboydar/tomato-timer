@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../models/pomodoro_config.dart';
+import '../services/window_service.dart';
 import '../state/pomodoro_controller.dart';
 
 /// 設定面板：桌面版直接展開在置頂橫條裡；行動 / Web 用 bottom sheet。
@@ -16,16 +17,18 @@ class SettingsPanel extends StatelessWidget {
   final PomodoroController controller;
   final VoidCallback? onClose;
 
-  void _update(PomodoroConfig Function(PomodoroConfig config) updater) {
-    unawaited(controller.updateConfig(updater(controller.config)));
+  void _update(PomodoroConfig Function(PomodoroConfig config) updater,
+      {bool persist = true}) {
+    unawaited(controller
+        .updateConfig(updater(controller.config), persist: persist));
   }
 
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: controller,
-      builder: (context, _) {
-        final config = controller.config;
+    // 只聽 config：倒數每秒的 notify 不會重建整個設定面板。
+    return ValueListenableBuilder<PomodoroConfig>(
+      valueListenable: controller.configListenable,
+      builder: (context, config, _) {
         final colorScheme = Theme.of(context).colorScheme;
         return Column(
           children: [
@@ -60,7 +63,11 @@ class SettingsPanel extends StatelessWidget {
                     minutes: config.focusMinutes,
                     min: 5,
                     max: 60,
-                    onChanged: (m) =>
+                    onChanged: (m) => _update(
+                      (c) => c.copyWith(focusMinutes: m),
+                      persist: false,
+                    ),
+                    onChangeEnd: (m) =>
                         _update((c) => c.copyWith(focusMinutes: m)),
                   ),
                   _DurationTile(
@@ -68,7 +75,11 @@ class SettingsPanel extends StatelessWidget {
                     minutes: config.shortBreakMinutes,
                     min: 1,
                     max: 15,
-                    onChanged: (m) =>
+                    onChanged: (m) => _update(
+                      (c) => c.copyWith(shortBreakMinutes: m),
+                      persist: false,
+                    ),
+                    onChangeEnd: (m) =>
                         _update((c) => c.copyWith(shortBreakMinutes: m)),
                   ),
                   _DurationTile(
@@ -76,7 +87,11 @@ class SettingsPanel extends StatelessWidget {
                     minutes: config.longBreakMinutes,
                     min: 10,
                     max: 40,
-                    onChanged: (m) =>
+                    onChanged: (m) => _update(
+                      (c) => c.copyWith(longBreakMinutes: m),
+                      persist: false,
+                    ),
+                    onChangeEnd: (m) =>
                         _update((c) => c.copyWith(longBreakMinutes: m)),
                   ),
                   SwitchListTile(
@@ -91,11 +106,17 @@ class SettingsPanel extends StatelessWidget {
                     value: config.soundEnabled,
                     onChanged: (v) => _update((c) => c.copyWith(soundEnabled: v)),
                   ),
-                  _OpacityTile(
-                    opacity: config.backgroundOpacity,
-                    onChanged: (v) =>
-                        _update((c) => c.copyWith(backgroundOpacity: v)),
-                  ),
+                  // 背景透明度只在桌面版有作用（TimerBar），行動/Web 隱藏
+                  if (WindowService.isDesktop)
+                    _OpacityTile(
+                      opacity: config.backgroundOpacity,
+                      onChanged: (v) => _update(
+                        (c) => c.copyWith(backgroundOpacity: v),
+                        persist: false,
+                      ),
+                      onChangeEnd: (v) =>
+                          _update((c) => c.copyWith(backgroundOpacity: v)),
+                    ),
                   Padding(
                     padding: const EdgeInsets.only(top: 8, left: 4),
                     child: Text(
@@ -121,10 +142,12 @@ class _OpacityTile extends StatelessWidget {
   const _OpacityTile({
     required this.opacity,
     required this.onChanged,
+    required this.onChangeEnd,
   });
 
   final double opacity;
   final ValueChanged<double> onChanged;
+  final ValueChanged<double> onChangeEnd;
 
   @override
   Widget build(BuildContext context) {
@@ -165,6 +188,7 @@ class _OpacityTile extends StatelessWidget {
           divisions: 19,
           label: '$percent %',
           onChanged: onChanged,
+          onChangeEnd: onChangeEnd,
         ),
         Padding(
           padding: const EdgeInsets.only(left: 4, bottom: 4),
@@ -188,6 +212,7 @@ class _DurationTile extends StatelessWidget {
     required this.min,
     required this.max,
     required this.onChanged,
+    required this.onChangeEnd,
   });
 
   final String label;
@@ -195,6 +220,7 @@ class _DurationTile extends StatelessWidget {
   final int min;
   final int max;
   final ValueChanged<int> onChanged;
+  final ValueChanged<int> onChangeEnd;
 
   @override
   Widget build(BuildContext context) {
@@ -234,6 +260,7 @@ class _DurationTile extends StatelessWidget {
           divisions: max - min,
           label: '$minutes 分',
           onChanged: (v) => onChanged(v.round()),
+          onChangeEnd: (v) => onChangeEnd(v.round()),
         ),
       ],
     );
