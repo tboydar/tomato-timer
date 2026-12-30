@@ -123,8 +123,11 @@ class TimerBar extends StatelessWidget {
                                 color: Color(0xFF266D78),
                               ),
                               const SizedBox(width: 3),
+                              // 慶祝期間 scene 已蓋好 101 層塔（visualProgress
+                              // = 1.0），計數器跟著用同一個值，避免出現
+                              // 「0 / 101 樓」旁邊卻是完整高塔的矛盾畫面。
                               Text(
-                                '${(progress * 101).floor()} / 101 樓',
+                                '${(visualProgress * 101).floor()} / 101 樓',
                                 style: const TextStyle(
                                   color: Color(0xFF266D78),
                                   fontSize: 12,

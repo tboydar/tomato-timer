@@ -176,6 +176,11 @@ class PomodoroController extends ChangeNotifier {
     running = countProgress && config.autoStartNext;
     if (running && _ticker == null) {
       _ticker = Timer.periodic(const Duration(seconds: 1), (_) => tick());
+    } else if (!running) {
+      // 階段自然結束（autoStartNext=false）或手動跳過也會轉為暫停，
+      // 同樣停掉 ticker，維持「只在計時中存在」的約定。
+      _ticker?.cancel();
+      _ticker = null;
     }
   }
 

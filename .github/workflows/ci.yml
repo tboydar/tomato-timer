@@ -5,9 +5,14 @@ on:
     branches: [main]
   pull_request:
 
+# 最小權限：analyze/test/build 不需要寫入權限
+permissions:
+  contents: read
+
 jobs:
   analyze-and-test:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
 
