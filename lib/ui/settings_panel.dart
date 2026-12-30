@@ -91,6 +91,11 @@ class SettingsPanel extends StatelessWidget {
                     value: config.soundEnabled,
                     onChanged: (v) => _update((c) => c.copyWith(soundEnabled: v)),
                   ),
+                  _OpacityTile(
+                    opacity: config.backgroundOpacity,
+                    onChanged: (v) =>
+                        _update((c) => c.copyWith(backgroundOpacity: v)),
+                  ),
                   Padding(
                     padding: const EdgeInsets.only(top: 8, left: 4),
                     child: Text(
@@ -107,6 +112,71 @@ class SettingsPanel extends StatelessWidget {
           ],
         );
       },
+    );
+  }
+}
+
+/// 背景不透明度調整：越透明越不擋畫面。
+class _OpacityTile extends StatelessWidget {
+  const _OpacityTile({
+    required this.opacity,
+    required this.onChanged,
+  });
+
+  final double opacity;
+  final ValueChanged<double> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final percent = (opacity * 100).round();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(top: 12, left: 4),
+          child: Row(
+            children: [
+              const Text('背景不透明度'),
+              const Spacer(),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: colorScheme.secondaryContainer,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  '$percent %',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: colorScheme.onSecondaryContainer,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        Slider(
+          value: opacity.clamp(0.05, 1.0),
+          min: 0.05,
+          max: 1.0,
+          divisions: 19,
+          label: '$percent %',
+          onChanged: onChanged,
+        ),
+        Padding(
+          padding: const EdgeInsets.only(left: 4, bottom: 4),
+          child: Text(
+            '越透明越不擋畫面，但文字對比會降低。',
+            style: TextStyle(
+              fontSize: 12,
+              color: colorScheme.onSurface.withValues(alpha: 0.55),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

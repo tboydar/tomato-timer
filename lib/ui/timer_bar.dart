@@ -326,14 +326,16 @@ class _FlashBackgroundState extends State<_FlashBackground>
     return AnimatedBuilder(
       animation: _flash,
       builder: (context, child) {
-        // 半透明底：靜止 62% 白 + 一點階段色；慶祝時閃到更亮
+        // 半透明底：不透明度可在設定調整（預設 40%，不擋畫面）
+        final o = widget.controller.config.backgroundOpacity
+            .clamp(0.05, 1.0);
         final base = Color.alphaBlend(
           widget.accent.withValues(alpha: 0.10),
-          Colors.white.withValues(alpha: 0.62),
+          Colors.white.withValues(alpha: o),
         );
         final lit = Color.alphaBlend(
           widget.accent.withValues(alpha: 0.32),
-          Colors.white.withValues(alpha: 0.78),
+          Colors.white.withValues(alpha: (o + 0.16).clamp(0.0, 1.0)),
         );
         return ColoredBox(
           color: Color.lerp(base, lit, _flash.value)!,

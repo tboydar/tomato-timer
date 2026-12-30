@@ -17,6 +17,7 @@ class PreferencesService {
   static const _kRoundsBeforeLongBreak = 'roundsBeforeLongBreak';
   static const _kAutoStartNext = 'autoStartNext';
   static const _kSoundEnabled = 'soundEnabled';
+  static const _kBackgroundOpacity = 'backgroundOpacity';
   static const _kCompletedFocusCount = 'completedFocusCount';
   static const _kCompletedCountDate = 'completedCountDate';
 
@@ -27,6 +28,8 @@ class PreferencesService {
         roundsBeforeLongBreak: _prefs.getInt(_kRoundsBeforeLongBreak) ?? 4,
         autoStartNext: _prefs.getBool(_kAutoStartNext) ?? true,
         soundEnabled: _prefs.getBool(_kSoundEnabled) ?? false,
+        backgroundOpacity:
+            (_prefs.getDouble(_kBackgroundOpacity) ?? 0.40).clamp(0.05, 1.0),
       );
 
   Future<void> saveConfig(PomodoroConfig config) async {
@@ -36,6 +39,7 @@ class PreferencesService {
     await _prefs.setInt(_kRoundsBeforeLongBreak, config.roundsBeforeLongBreak);
     await _prefs.setBool(_kAutoStartNext, config.autoStartNext);
     await _prefs.setBool(_kSoundEnabled, config.soundEnabled);
+    await _prefs.setDouble(_kBackgroundOpacity, config.backgroundOpacity);
   }
 
   int loadCompletedFocusCount() => _prefs.getInt(_kCompletedFocusCount) ?? 0;

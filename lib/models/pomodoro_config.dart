@@ -9,6 +9,7 @@ class PomodoroConfig {
     this.roundsBeforeLongBreak = 4,
     this.autoStartNext = true,
     this.soundEnabled = false,
+    this.backgroundOpacity = 0.40,
   });
 
   /// 專注時長（分鐘）。
@@ -29,6 +30,9 @@ class PomodoroConfig {
   /// 階段結束時是否播放提示音（預設關閉，改用可愛的閃爍提醒）。
   final bool soundEnabled;
 
+  /// 橫條背景不透明度：0 = 全透明，1 = 完全不透明（預設 0.40，不擋畫面）。
+  final double backgroundOpacity;
+
   /// 各階段對應的時長。
   Duration durationFor(TimerPhase phase) => Duration(
         minutes: switch (phase) {
@@ -45,6 +49,7 @@ class PomodoroConfig {
     int? roundsBeforeLongBreak,
     bool? autoStartNext,
     bool? soundEnabled,
+    double? backgroundOpacity,
   }) {
     return PomodoroConfig(
       focusMinutes: focusMinutes ?? this.focusMinutes,
@@ -53,6 +58,8 @@ class PomodoroConfig {
       roundsBeforeLongBreak: roundsBeforeLongBreak ?? this.roundsBeforeLongBreak,
       autoStartNext: autoStartNext ?? this.autoStartNext,
       soundEnabled: soundEnabled ?? this.soundEnabled,
+      backgroundOpacity:
+          (backgroundOpacity ?? this.backgroundOpacity).clamp(0.05, 1.0),
     );
   }
 }
