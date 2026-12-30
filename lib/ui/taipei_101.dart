@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 
 /// 台北 101 施工視覺化 🏗️
 ///
@@ -37,7 +37,11 @@ class Taipei101 extends StatelessWidget {
       ),
     );
     if (onTap == null) return body;
-    return GestureDetector(onTap: onTap, child: body);
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: body,
+    );
   }
 }
 
@@ -56,161 +60,110 @@ class _Taipei101Painter extends CustomPainter {
   final Color dim;
   final Color lit;
 
-  // 畫布座標 100 x 160：地上基座 + 8 層塔身 + 尖塔。
-  static const _baseY = 148.0;
-  static const _podiumH = 16.0;
-  static const _tierH = 12.0;
-  static const _tierGap = 2.0;
-  static const _tiers = 8;
-  static const _podiumFloors = 5; // 基座算 5 樓，塔身每層 12 樓 = 101
-
-  double _tierWidth(int tier) => 64.0 - tier * 5.0; // 64 → 29，往上內縮
-
   @override
   void paint(Canvas canvas, Size size) {
     canvas.save();
     canvas.scale(size.width / 100);
-
-    final fillPaint = Paint()..style = PaintingStyle.fill;
-    final outlinePaint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.6
-      ..color = celebrating ? accent : dim;
-
     final floors = celebrating ? 101.0 : progress * 101;
+    final wire = Color.lerp(const Color(0xFF4F829C), dim, 0.26)!;
+    final line = Paint()
+      ..color = wire
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round
+      ..strokeWidth = 2.7;
+    final blueprint = Paint()..color = wire.withValues(alpha: 0.1);
+    final glass = Paint()
+      ..shader = const LinearGradient(
+        colors: [
+          Color(0xFF257D8C),
+          Color(0xFF6BE0C4),
+          Color(0xFF268F98),
+          Color(0xFF1C496A),
+        ],
+      ).createShader(const Rect.fromLTRB(19, 0, 81, 150));
+    final glow = Paint()..color = lit;
+    final beacon = Paint()..color = accent;
+    canvas.drawLine(const Offset(9, 151), const Offset(91, 151), line);
 
-    // 地平線
-    canvas.drawLine(
-      Offset(8, _baseY),
-      Offset(92, _baseY),
-      outlinePaint..strokeWidth = 2,
-    );
-
-    // 基座（5 樓）
-    final podiumRect = Rect.fromLTWH(22, _baseY - _podiumH, 56, _podiumH);
-    final podiumFill = _podiumH * (floors / _podiumFloors).clamp(0.0, 1.0);
-    if (podiumFill > 0) {
-      fillPaint.color = accent.withValues(alpha: 0.85);
-      canvas.drawRect(
-        Rect.fromLTWH(
-          podiumRect.left,
-          podiumRect.bottom - podiumFill,
-          podiumRect.width,
-          podiumFill,
-        ),
-        fillPaint,
-      );
-    }
-    fillPaint.color = accent.withValues(alpha: 0.05);
-    canvas.drawRect(podiumRect, fillPaint);
-    canvas.drawRect(podiumRect, outlinePaint);
-    _drawPodiumWindows(canvas, floors, fillPaint);
-
-    // 塔身 8 節（每節 12 樓）
-    for (var tier = 0; tier < _tiers; tier++) {
-      final bottom =
-          _baseY - _podiumH - tier * (_tierH + _tierGap);
-      final wBottom = _tierWidth(tier);
-      final wTop = _tierWidth(tier + 1);
+    void section(
+      double bottom,
+      double height,
+      double foot,
+      double rim,
+      double done,
+    ) {
+      final y = bottom - height;
       final path = Path()
-        ..moveTo(50 - wBottom / 2, bottom)
-        ..lineTo(50 + wBottom / 2, bottom)
-        ..lineTo(50 + wTop / 2, bottom - _tierH)
-        ..lineTo(50 - wTop / 2, bottom - _tierH)
+        ..moveTo(50 - foot, bottom)
+        ..lineTo(50 + foot, bottom)
+        ..lineTo(50 + rim, y)
+        ..lineTo(50 - rim, y)
         ..close();
-
-      final done =
-          (floors - _podiumFloors - tier * 12).clamp(0.0, 12.0) / 12.0;
+      canvas.drawPath(path, blueprint);
       if (done > 0) {
+        final surface = bottom - height * done;
         canvas.save();
         canvas.clipPath(path);
-        fillPaint.color = accent.withValues(alpha: 0.85);
-        canvas.drawRect(
-          Rect.fromLTWH(0, bottom - _tierH * done, 100, _tierH * done + 1),
-          fillPaint,
-        );
+        canvas.drawRect(Rect.fromLTRB(0, surface, 100, bottom), glass);
+        if (done < 1) {
+          canvas.drawRect(Rect.fromLTWH(0, surface, 100, 3.5), beacon);
+        }
+        if (done > 0.65) {
+          for (final x in [40.0, 57.0]) {
+            canvas.drawRect(
+              Rect.fromLTWH(x, bottom - height * 0.58, 4, 4),
+              glow,
+            );
+          }
+        }
         canvas.restore();
       }
-      fillPaint.color = dim.withValues(alpha: 0.08);
-      canvas.drawPath(path, fillPaint);
-      canvas.drawPath(path, outlinePaint);
-      _drawTierWindows(canvas, tier, bottom, floors, fillPaint);
+      canvas.drawPath(
+        path,
+        line..color = done == 1 ? const Color(0xFF225F72) : wire,
+      );
     }
 
-    // 尖塔：完工時亮起
-    final spireTop = _baseY - _podiumH - _tiers * (_tierH + _tierGap);
-    final spirePaint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 3
-      ..strokeCap = StrokeCap.round
-      ..color = floors >= 101 ? lit : dim;
-    canvas.drawLine(Offset(50, spireTop), Offset(50, spireTop - 18), spirePaint);
-    if (floors >= 101) {
-      fillPaint.color = lit;
-      canvas.drawCircle(Offset(50, spireTop - 20), 2.2, fillPaint);
+    // 縮到 27 px 時保留每節外擴的輪廓，避免窗格與線框混在一起。
+    section(150, 23, 32, 20, (floors / 5).clamp(0.0, 1.0));
+    for (int i = 0; i < 8; i++) {
+      final w = 29.0 - i * 1.5;
+      section(
+        126 - 13.0 * i,
+        11,
+        w - 5,
+        w,
+        ((floors - 5 - 12 * i) / 12).clamp(0.0, 1.0),
+      );
     }
-
-    // 慶祝 ✨
+    final finished = floors >= 101;
+    canvas.drawLine(
+      const Offset(50, 22),
+      const Offset(50, 7),
+      line
+        ..strokeWidth = 4
+        ..color = finished ? lit : wire,
+    );
+    canvas.drawCircle(
+      const Offset(50, 7),
+      finished ? 5 : 3.5,
+      finished ? glow : beacon,
+    );
     if (celebrating) {
-      _drawSparkle(canvas, Offset(26, 52), 4, fillPaint);
-      _drawSparkle(canvas, Offset(74, 34), 3.2, fillPaint);
-      _drawSparkle(canvas, Offset(62, 78), 2.6, fillPaint);
+      for (final c in const [Offset(17, 41), Offset(80, 24), Offset(87, 77)]) {
+        canvas.drawLine(c.translate(0, -6), c.translate(0, 6), line);
+        canvas.drawLine(c.translate(-5, 0), c.translate(5, 0), line);
+      }
     }
-
     canvas.restore();
-  }
-
-  void _drawPodiumWindows(Canvas canvas, double floors, Paint paint) {
-    const rows = 3;
-    for (var r = 0; r < rows; r++) {
-      final floor = r * (5 / rows) + 0.5;
-      if (floors < floor) continue;
-      paint.color = lit.withValues(alpha: 0.9);
-      for (final dx in const [30.0, 42.0, 54.0, 66.0]) {
-        canvas.drawCircle(
-          Offset(dx, _baseY - _podiumH * (1 - floor / _podiumFloors)),
-          1.1,
-          paint,
-        );
-      }
-    }
-  }
-
-  void _drawTierWindows(
-    Canvas canvas,
-    int tier,
-    double tierBottom,
-    double floors,
-    Paint paint,
-  ) {
-    const rows = 3;
-    final wBottom = _tierWidth(tier);
-    final wTop = _tierWidth(tier + 1);
-    for (var r = 0; r < rows; r++) {
-      final floorInTier = r + 0.5;
-      final globalFloor = _podiumFloors + tier * 12 + floorInTier;
-      if (floors < globalFloor) continue;
-      final y = tierBottom - _tierH * (floorInTier / rows);
-      final w = wBottom + (wTop - wBottom) * (floorInTier / rows);
-      paint.color = lit.withValues(alpha: 0.9);
-      final count = (w / 9).floor();
-      for (var i = 0; i < count; i++) {
-        final x = 50 - w / 2 + w * (i + 0.5) / count;
-        canvas.drawCircle(Offset(x, y), 1.0, paint);
-      }
-    }
-  }
-
-  void _drawSparkle(Canvas canvas, Offset c, double r, Paint paint) {
-    paint.color = lit;
-    canvas.drawLine(Offset(c.dx - r, c.dy), Offset(c.dx + r, c.dy), paint..strokeWidth = 1.4);
-    canvas.drawLine(Offset(c.dx, c.dy - r), Offset(c.dx, c.dy + r), paint);
-    canvas.drawCircle(c, r * 0.35, paint);
   }
 
   @override
   bool shouldRepaint(_Taipei101Painter old) =>
       old.progress != progress ||
       old.celebrating != celebrating ||
-      old.accent != accent;
+      old.accent != accent ||
+      old.dim != dim ||
+      old.lit != lit;
 }

@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 
 /// 物理沙漏 ⏳
 ///
@@ -41,8 +41,10 @@ class _Sand {
   double x, y, vx, vy;
 }
 
-class _HourglassState extends State<Hourglass>
-    with TickerProviderStateMixin {
+double _pileTop(double progress) =>
+    136 - 46 * progress - 8 * math.sqrt(progress);
+
+class _HourglassState extends State<Hourglass> with TickerProviderStateMixin {
   late final AnimationController _fall = AnimationController(
     vsync: this,
     duration: const Duration(seconds: 1),
@@ -55,61 +57,71 @@ class _HourglassState extends State<Hourglass>
 
   final List<_Sand> _grains = [];
   final math.Random _random = math.Random();
-  bool _flipped = false;
-  bool _flowing = false;
+  Duration _last = Duration.zero;
+  double _pendingGrains = 0;
+  bool _animate = true;
 
   @override
-  void initState() {
-    super.initState();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _animate = !MediaQuery.disableAnimationsOf(context);
     _syncFlow();
   }
 
   @override
   void didUpdateWidget(Hourglass oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.progress < 0.995 && widget.progress >= 0.995 && !_flipped) {
-      _flipped = true;
+    if (widget.progress < oldWidget.progress) {
+      _grains.clear();
+      _pendingGrains = 0;
+      _flip.reset();
+    }
+    if (oldWidget.progress < 0.995 && widget.progress >= 0.995) {
+      _grains.clear();
       _doFlip();
     }
     _syncFlow();
   }
 
   void _syncFlow() {
-    final shouldFlow = widget.running && widget.progress < 0.995;
-    if (shouldFlow && !_flowing) {
-      _flowing = true;
+    final flowing = _animate && widget.running && widget.progress < 0.995;
+    if (flowing && !_fall.isAnimating) {
+      _last = Duration.zero;
       _fall.repeat();
-    } else if (!shouldFlow && _flowing) {
-      _flowing = false;
+    } else if (!flowing) {
       _fall.stop();
     }
   }
 
   void _doFlip() {
-    _flip.forward(from: 0);
+    if (_animate) _flip.forward(from: 0);
   }
 
-  /// 簡單重力沙粒模擬：從頸口落下、堆到底部沙堆上。
+  /// 以實際經過時間計算落沙量與重力，避免更新率改變下落速度。
   void _step() {
-    const dt = 1 / 60;
-    if (_grains.length < 40 && _random.nextDouble() < 0.85) {
-      _grains.add(_Sand(
-        50 + (_random.nextDouble() - 0.5) * 8,
-        80,
-        (_random.nextDouble() - 0.5) * 10,
-        _random.nextDouble() * 20,
-      ));
+    final now = _fall.lastElapsedDuration ?? Duration.zero;
+    final dt = ((now - _last).inMicroseconds / 1e6).clamp(0.0, 0.05);
+    _last = now;
+    _pendingGrains += dt * 42;
+    while (_pendingGrains >= 1) {
+      _pendingGrains--;
+      _grains.add(
+        _Sand(
+          48 + _random.nextDouble() * 4,
+          76,
+          (_random.nextDouble() - 0.5) * 14,
+          _random.nextDouble() * 30,
+        ),
+      );
     }
-    final pileTop = _pileSurface();
+    final top = _pileTop(widget.progress.clamp(0.0, 1.0));
     _grains.removeWhere((g) {
       g.vy += 980 * dt;
       g.x += g.vx * dt;
       g.y += g.vy * dt;
-      return g.y >= pileTop;
+      return g.y >= top + (g.x - 50).abs() * 0.5;
     });
   }
-
-  double _pileSurface() => 136 - widget.progress.clamp(0.0, 1.0) * 46;
 
   @override
   void dispose() {
@@ -120,13 +132,14 @@ class _HourglassState extends State<Hourglass>
 
   @override
   Widget build(BuildContext context) {
-    final body = AnimatedBuilder(
-      animation: Listenable.merge([_fall, _flip]),
-      builder: (context, _) {
-        final angle =
-            math.pi * Curves.easeInOutBack.transform(_flip.value);
-        return Transform.rotate(
-          angle: angle,
+    return GestureDetector(
+      onTap: widget.onTap ?? _doFlip,
+      behavior: HitTestBehavior.opaque,
+      child: RepaintBoundary(
+        child: RotationTransition(
+          turns: _flip
+              .drive(CurveTween(curve: Curves.easeInOutBack))
+              .drive(Tween(begin: 0.0, end: 0.5)),
           child: CustomPaint(
             size: Size(widget.width, widget.width * 1.5),
             painter: _HourglassPainter(
@@ -135,15 +148,12 @@ class _HourglassState extends State<Hourglass>
               accent: widget.accent,
               dim: widget.dim,
               sand: widget.sand,
+              repaint: _fall,
             ),
           ),
-        );
-      },
+        ),
+      ),
     );
-    if (widget.onTap == null) {
-      return GestureDetector(onTap: _doFlip, child: body);
-    }
-    return GestureDetector(onTap: widget.onTap, child: body);
   }
 }
 
@@ -154,7 +164,8 @@ class _HourglassPainter extends CustomPainter {
     required this.accent,
     required this.dim,
     required this.sand,
-  }) : super(repaint: null);
+    required super.repaint,
+  });
 
   final double progress;
   final List<_Sand> grains;
@@ -166,91 +177,105 @@ class _HourglassPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     canvas.save();
     canvas.scale(size.width / 100);
+    final glass = Path()
+      ..moveTo(17, 14)
+      ..cubicTo(17, 53, 45, 58, 45, 75)
+      ..cubicTo(45, 92, 17, 97, 17, 136)
+      ..lineTo(83, 136)
+      ..cubicTo(83, 97, 55, 92, 55, 75)
+      ..cubicTo(55, 58, 83, 53, 83, 14)
+      ..close();
+    const bounds = Rect.fromLTRB(17, 14, 83, 136);
+    final edge = Color.lerp(const Color(0xFF487C91), dim, 0.32)!;
+    final pane = Paint()
+      ..shader = const LinearGradient(
+        colors: [
+          Color(0x8C7ACFD2),
+          Color(0x9DFFFFFF),
+          Color(0x80C3EAE8),
+          Color(0x9164AFB9),
+        ],
+      ).createShader(bounds);
+    canvas.drawPath(glass, pane);
 
-    final fill = Paint()..style = PaintingStyle.fill;
+    canvas.save();
+    canvas.clipPath(glass);
+    final amber = Color.lerp(sand, const Color(0xFFE25318), 0.65)!;
+    final grainsPaint = Paint()
+      ..shader = LinearGradient(
+        colors: [
+          amber,
+          sand,
+          Color.lerp(sand, const Color(0xFFFFFFFF), 0.36)!,
+          amber,
+        ],
+      ).createShader(bounds);
+    // 沙面隨容器寬度變化。下方沙堆的尖端也是落沙的碰撞位置。
+    if (progress < 1) {
+      final y = 75 - 54 * math.sqrt(1 - progress);
+      final top = Path()
+        ..moveTo(12, y)
+        ..quadraticBezierTo(50, y + 4, 88, y)
+        ..lineTo(88, 76)
+        ..lineTo(12, 76)
+        ..close();
+      canvas.drawPath(top, grainsPaint);
+    }
+    if (progress > 0) {
+      final tip = _pileTop(progress);
+      final bottom = Path()
+        ..moveTo(12, tip + 19)
+        ..lineTo(50, tip)
+        ..lineTo(88, tip + 19)
+        ..lineTo(88, 137)
+        ..lineTo(12, 137)
+        ..close();
+      canvas.drawPath(bottom, grainsPaint);
+    }
+    final grain = Paint()..color = amber;
+    for (final g in grains) {
+      canvas.drawOval(
+        Rect.fromCenter(center: Offset(g.x, g.y), width: 3, height: 4.4),
+        grain,
+      );
+    }
+    canvas.restore();
+
     final outline = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.6
-      ..color = dim;
-
-    // 玻璃本體
-    final glass = Path()
-      ..moveTo(20, 14)
-      ..lineTo(80, 14)
-      ..lineTo(56, 72)
-      ..lineTo(56, 78)
-      ..lineTo(80, 136)
-      ..lineTo(20, 136)
-      ..lineTo(44, 78)
-      ..lineTo(44, 72)
-      ..close();
-    fill.color = const Color(0x08808080);
-    canvas.drawPath(glass, fill);
+      ..strokeCap = StrokeCap.round
+      ..strokeWidth = 2.7
+      ..color = edge;
     canvas.drawPath(glass, outline);
-
-    // 上層沙堆（剩餘）
-    final topH = (1 - progress) * 50;
-    if (topH > 2) {
-      final topPile = Path()
-        ..moveTo(44, 72)
-        ..lineTo(47, 72 - topH)
-        ..lineTo(53, 72 - topH)
-        ..lineTo(56, 72)
-        ..close();
-      fill.color = sand;
-      canvas.drawPath(topPile, fill);
-    }
-
-    // 下層沙堆（已流逝）
-    final bottomH = progress * 46;
-    if (bottomH > 2) {
-      final bottomPile = Path()
-        ..moveTo(38, 136)
-        ..lineTo(46, 136 - bottomH)
-        ..lineTo(54, 136 - bottomH)
-        ..lineTo(62, 136)
-        ..close();
-      fill.color = sand;
-      canvas.drawPath(bottomPile, fill);
-    }
-
-    // 流動中的沙粒
-    fill.color = sand;
-    for (final g in grains) {
-      canvas.drawRect(Rect.fromCenter(
-        center: Offset(g.x, g.y),
-        width: 1.8,
-        height: 2.8,
-      ), fill);
-    }
-
-    // 木框
-    fill.color = accent.withValues(alpha: 0.9);
-    canvas.drawRRect(
-      RRect.fromRectAndCorners(
-        const Rect.fromLTWH(6, 4, 88, 8),
-        topLeft: const Radius.circular(3),
-        topRight: const Radius.circular(3),
-      ),
-      fill,
-    );
-    canvas.drawRRect(
-      RRect.fromRectAndCorners(
-        const Rect.fromLTWH(6, 138, 88, 8),
-        bottomLeft: const Radius.circular(3),
-        bottomRight: const Radius.circular(3),
-      ),
-      fill,
+    final highlight = Path()
+      ..moveTo(26, 24)
+      ..quadraticBezierTo(28, 37, 35, 45)
+      ..moveTo(65, 105)
+      ..quadraticBezierTo(73, 115, 74, 126);
+    canvas.drawPath(
+      highlight,
+      outline
+        ..color = const Color(0xDDFFFFFF)
+        ..strokeWidth = 4.2,
     );
 
-    // 玻璃反光
-    final shine = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.4
-      ..color = const Color(0x26FFFFFF);
-    canvas.drawLine(const Offset(28, 22), const Offset(44, 58), shine);
-    canvas.drawLine(const Offset(70, 118), const Offset(60, 90), shine);
-
+    for (final y in [3.0, 135.0]) {
+      final rim = Rect.fromLTWH(7, y, 86, 12);
+      final frame = Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            Color.lerp(accent, const Color(0xFFFFFFFF), 0.4)!,
+            accent,
+            Color.lerp(accent, const Color(0xFF193855), 0.52)!,
+          ],
+        ).createShader(rim);
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(rim, const Radius.circular(5)),
+        frame,
+      );
+    }
     canvas.restore();
   }
 
@@ -258,5 +283,6 @@ class _HourglassPainter extends CustomPainter {
   bool shouldRepaint(_HourglassPainter old) =>
       old.progress != progress ||
       old.accent != accent ||
+      old.dim != dim ||
       old.sand != sand;
 }

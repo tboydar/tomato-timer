@@ -31,6 +31,7 @@ dependencies:
   flutter:
     sdk: flutter
 
+  material_ui: ^1.14.0
   # 桌面視窗控制：置頂、無標題列、貼齊螢幕最上方
   window_manager: ^0.4.0
   # 設定持久化（五大平台皆支援）

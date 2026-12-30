@@ -11,9 +11,8 @@ import '../services/preferences_service.dart';
 class PomodoroController extends ChangeNotifier {
   PomodoroController({
     required PreferencesService preferences,
-    required AlertService alerts,
-  })  : _preferences = preferences,
-        _alerts = alerts {
+    required this._alerts,
+  }) : _preferences = preferences {
     config = preferences.loadConfig();
     completedFocusCount = preferences.loadCompletedFocusCount();
     if (preferences.loadCompletedCountDate() != todayKey()) {

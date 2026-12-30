@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../models/timer_phase.dart';
 import '../state/pomodoro_controller.dart';

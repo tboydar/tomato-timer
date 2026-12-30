@@ -1,11 +1,19 @@
-import 'package:flutter/material.dart';
+import 'dart:typed_data';
+
+import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tomato_timer/main.dart';
 import 'package:tomato_timer/models/timer_phase.dart';
 import 'package:tomato_timer/services/alert_service.dart';
 import 'package:tomato_timer/services/preferences_service.dart';
 import 'package:tomato_timer/state/pomodoro_controller.dart';
+import 'package:tomato_timer/ui/hourglass.dart';
+import 'package:tomato_timer/ui/taipei_101.dart';
+import 'package:tomato_timer/ui/timer_bar.dart';
+import 'package:tomato_timer/ui/work_scene.dart';
 
 class _FakeAlerts implements AlertService {
   @override
@@ -16,6 +24,20 @@ Future<PomodoroController> _makeController() async {
   SharedPreferences.setMockInitialValues({});
   final prefs = PreferencesService(await SharedPreferences.getInstance());
   return PomodoroController(preferences: prefs, alerts: _FakeAlerts());
+}
+
+Future<Uint8List> _pixels(WidgetTester tester, GlobalKey key) async {
+  final boundary =
+      key.currentContext!.findRenderObject() as RenderRepaintBoundary;
+  final data = await tester.runAsync(() async {
+    final image = await boundary.toImage();
+    try {
+      return await image.toByteData();
+    } finally {
+      image.dispose();
+    }
+  });
+  return data!.buffer.asUint8List();
 }
 
 void main() {
@@ -46,5 +68,110 @@ void main() {
 
     expect(controller.phase, TimerPhase.shortBreak);
     expect(find.text('05:00'), findsOneWidget);
+  });
+
+  testWidgets('420 × 60 小圖展開，420 × 180 右上角可收合', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(420, 60);
+    addTearDown(tester.view.reset);
+    final controller = await _makeController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(TomatoTimerApp(controller: controller));
+    expect(tester.getSize(find.byType(TimerBar)), const Size(420, 60));
+    await tester.tap(find.byType(Taipei101));
+    await tester.pump(const Duration(milliseconds: 350));
+    tester.view.physicalSize = const Size(420, 180);
+    await tester.pump();
+    expect(tester.getSize(find.byType(TimerBar)), const Size(420, 180));
+    expect(find.byType(WorkScene), findsOneWidget);
+    await tester.tap(find.byTooltip('收合'));
+    await tester.pump(const Duration(milliseconds: 350));
+    tester.view.physicalSize = const Size(420, 60);
+    await tester.pump();
+    expect(find.byType(Taipei101), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('展開時紅綠燈區域只保留半透明背景，完工亮燈後切換沙漏', (tester) async {
+    final controller = await _makeController();
+    addTearDown(controller.dispose);
+    expect(controller.config.soundEnabled, isFalse);
+    final key = GlobalKey();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: RepaintBoundary(
+            key: key,
+            child: SizedBox(
+              width: 420,
+              height: 180,
+              child: TimerBar(controller: controller, expanded: true),
+            ),
+          ),
+        ),
+      ),
+    );
+    Future<int> backgroundAlpha() async {
+      final rgba = await _pixels(tester, key);
+      expect(rgba.length, 420 * 180 * 4);
+      final pixels = rgba.buffer.asUint32List();
+      for (var y = 0; y < 30; y++) {
+        final row = pixels.getRange(y * 420, y * 420 + 86);
+        expect(row.every((pixel) => pixel == pixels.first), isTrue);
+      }
+      return rgba[3];
+    }
+
+    final alpha = await backgroundAlpha();
+    expect(alpha, inInclusiveRange(166, 169));
+    controller.remaining = const Duration(seconds: 1);
+    controller.start();
+    controller.tick();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(await backgroundAlpha(), inExclusiveRange(alpha, 255));
+    final scene = tester.widget<WorkScene>(find.byType(WorkScene));
+    expect(scene.celebrating, isTrue);
+    expect(scene.progress, 1.0);
+    expect(scene.isFocus, isTrue);
+    await tester.pump(const Duration(seconds: 2));
+    expect(find.byType(Hourglass), findsOneWidget);
+    expect(await backgroundAlpha(), alpha);
+  });
+
+  testWidgets('場景與沙粒在同一秒內持續重繪，暫停時維持靜止', (tester) async {
+    final key = GlobalKey();
+    for (final isScene in [true, false]) {
+      Future<void> show(bool running) async {
+        await tester.pumpWidget(
+          Center(
+            child: RepaintBoundary(
+              key: key,
+              child: isScene
+                  ? WorkScene(
+                      progress: 0.4,
+                      running: running,
+                      isFocus: true,
+                      celebrating: false,
+                      accent: Colors.red,
+                      ink: Colors.black,
+                      dim: Colors.black26,
+                    )
+                  : Hourglass(progress: 0.4, running: running, width: 70),
+            ),
+          ),
+        );
+        await tester.pump();
+      }
+
+      await show(true);
+      final start = await _pixels(tester, key);
+      await tester.pump(const Duration(milliseconds: 160));
+      expect(listEquals(start, await _pixels(tester, key)), isFalse);
+      await show(false);
+      final paused = await _pixels(tester, key);
+      await tester.pump(const Duration(milliseconds: 160));
+      expect(listEquals(paused, await _pixels(tester, key)), isTrue);
+    }
   });
 }

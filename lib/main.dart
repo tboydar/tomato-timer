@@ -1,8 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'services/alert_service.dart';
@@ -92,7 +92,7 @@ class _TimerHomePageState extends State<TimerHomePage> {
       SystemChrome.setApplicationSwitcherDescription(
         ApplicationSwitcherDescription(
           label: title,
-          primaryColor: _seedColor.value,
+          primaryColor: _seedColor.toARGB32(),
         ),
       );
     }

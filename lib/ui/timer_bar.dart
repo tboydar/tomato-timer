@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../models/timer_phase.dart';
 import '../services/window_service.dart';
@@ -32,138 +32,190 @@ class TimerBar extends StatelessWidget {
     return AnimatedBuilder(
       animation: controller,
       builder: (context, _) {
-        final colorScheme = Theme.of(context).colorScheme;
         final accent = phaseColor(controller.phase);
-        final dim = colorScheme.onSurface.withValues(alpha: 0.22);
-        final ink = colorScheme.onSurface.withValues(alpha: 0.85);
+        final progress = controller.progress.clamp(0.0, 1.0);
         final isFocus = controller.phase == TimerPhase.focus;
-        final progress = controller.progress;
+        // 倒數已經切到下一階段，慶祝的兩秒仍顯示上一座完工的塔或翻轉中的沙漏。
+        final showTower = controller.celebrating ? !isFocus : isFocus;
+        final visualProgress = controller.celebrating ? 1.0 : progress;
+        const ink = Color(0xFF293A52);
+        final dim = ink.withValues(alpha: 0.22);
+        final primary = Color.lerp(accent, ink, 0.16)!;
+        final phase = Text(
+          controller.celebrating
+              ? '${controller.phase.label} 🎉'
+              : controller.phase.label,
+          style: const TextStyle(
+            color: ink,
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+          ),
+        );
+        final timer = Text(
+          controller.remainingLabel,
+          style: TextStyle(
+            color: primary,
+            height: 1.05,
+            fontSize: expanded ? 19 : 25,
+            fontWeight: FontWeight.w700,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        );
+        final controls = Flex(
+          direction: expanded ? Axis.vertical : Axis.horizontal,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _barIcon(
+              controller.running ? Icons.pause : Icons.play_arrow,
+              tooltip: controller.running ? '暫停' : '開始',
+              onPressed: controller.toggle,
+              fill: primary,
+            ),
+            _barIcon(
+              Icons.restart_alt,
+              tooltip: '重設',
+              onPressed: controller.resetPhase,
+            ),
+            _barIcon(
+              Icons.skip_next,
+              tooltip: '跳過',
+              onPressed: controller.skipPhase,
+            ),
+            _barIcon(Icons.tune, tooltip: '設定', onPressed: onOpenSettings),
+          ],
+        );
 
-        Widget content;
+        final Widget content;
         if (expanded) {
-          content = _FlashBackground(
+          content = Column(
+            children: [
+              // 這整列在場景外，左上角 86 × 30 只繪製視窗的半透明底色。
+              SizedBox(
+                height: 30,
+                child: Row(
+                  children: [
+                    const SizedBox(width: 86),
+                    Expanded(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              controller.phase.emoji,
+                              style: const TextStyle(fontSize: 14),
+                            ),
+                            const SizedBox(width: 5),
+                            phase,
+                            const SizedBox(width: 12),
+                            timer,
+                            if (isFocus) ...[
+                              const SizedBox(width: 12),
+                              const Icon(
+                                Icons.layers_outlined,
+                                size: 15,
+                                color: Color(0xFF266D78),
+                              ),
+                              const SizedBox(width: 3),
+                              Text(
+                                '${(progress * 101).floor()} / 101 樓',
+                                style: const TextStyle(
+                                  color: Color(0xFF266D78),
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  fontFeatures: [FontFeature.tabularFigures()],
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+                    SizedBox(
+                      width: 50,
+                      child: onToggleExpanded == null
+                          ? null
+                          : _barIcon(
+                              Icons.keyboard_arrow_up_rounded,
+                              tooltip: '收合',
+                              onPressed: onToggleExpanded,
+                            ),
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: Row(
+                  children: [
+                    const SizedBox(width: 18),
+                    Expanded(
+                      child: Center(
+                        child: WorkScene(
+                          progress: visualProgress,
+                          running: controller.running,
+                          isFocus: showTower,
+                          celebrating: controller.celebrating,
+                          accent: accent,
+                          ink: ink,
+                          dim: dim,
+                          width: 332,
+                          height: 144,
+                        ),
+                      ),
+                    ),
+                    SizedBox(
+                      width: 50,
+                      child: FittedBox(fit: BoxFit.scaleDown, child: controls),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          );
+        } else {
+          final viz = showTower
+              ? Taipei101(
+                  progress: visualProgress,
+                  celebrating: controller.celebrating,
+                  width: 27,
+                  accent: accent,
+                  dim: dim,
+                  onTap: onToggleExpanded,
+                )
+              : Hourglass(
+                  progress: visualProgress,
+                  running: controller.running,
+                  width: 27,
+                  accent: accent,
+                  dim: dim,
+                  onTap: onToggleExpanded,
+                );
+          content = Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            child: Row(
+              children: [
+                SizedBox(width: 40, child: Center(child: viz)),
+                const SizedBox(width: 4),
+                phase,
+                Expanded(
+                  child: Center(
+                    child: FittedBox(fit: BoxFit.scaleDown, child: timer),
+                  ),
+                ),
+                controls,
+              ],
+            ),
+          );
+        }
+        return GestureDetector(
+          onPanStart: (_) => WindowService.startDragging(),
+          onDoubleTap: controller.toggle,
+          child: _FlashBackground(
             controller: controller,
             accent: accent,
             child: Column(
               children: [
-                // 頂部資訊列（左邊 86px 淨空給 macOS 紅綠燈）
-                SizedBox(
-                  height: 30,
-                  child: Row(
-                    children: [
-                      const SizedBox(width: 86),
-                      Expanded(
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(controller.phase.emoji,
-                                  style: const TextStyle(fontSize: 14)),
-                              const SizedBox(width: 5),
-                              Text(
-                                controller.celebrating
-                                    ? '${controller.phase.label} 🎉'
-                                    : controller.phase.label,
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w600,
-                                  color:
-                                      colorScheme.onSurface.withValues(alpha: 0.7),
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              Text(
-                                controller.remainingLabel,
-                                style: TextStyle(
-                                  fontSize: 17,
-                                  fontWeight: FontWeight.w700,
-                                  color: accent,
-                                  fontFeatures: [FontFeature.tabularFigures()],
-                                ),
-                              ),
-                              if (isFocus) ...[
-                                const SizedBox(width: 10),
-                                Text(
-                                  '${(progress * 101).floor()} / 101 樓',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                    color: accent.withValues(alpha: 0.85),
-                                    fontFeatures: [FontFeature.tabularFigures()],
-                                  ),
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 46),
-                    ],
-                  ),
-                ),
-                // 3D 場景：左右留白，按鈕直欄靠右
-                Expanded(
-                  child: Stack(
-                    children: [
-                      Positioned(
-                        left: 58,
-                        right: 58,
-                        top: 0,
-                        bottom: 0,
-                        child: Center(
-                          child: WorkScene(
-                            progress: progress,
-                            running: controller.running,
-                            isFocus: isFocus,
-                            celebrating: controller.celebrating,
-                            accent: accent,
-                            ink: ink,
-                            dim: dim,
-                            width: 300,
-                            height: 132,
-                          ),
-                        ),
-                      ),
-                      Positioned(
-                        right: 5,
-                        top: 0,
-                        bottom: 0,
-                        child: Center(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              _barIcon(
-                                controller.running
-                                    ? Icons.pause
-                                    : Icons.play_arrow,
-                                tooltip: controller.running ? '暫停' : '開始',
-                                onPressed: controller.toggle,
-                                filled: true,
-                              ),
-                              _barIcon(
-                                Icons.restart_alt,
-                                tooltip: '重設',
-                                onPressed: controller.resetPhase,
-                              ),
-                              _barIcon(
-                                Icons.skip_next,
-                                tooltip: '跳過',
-                                onPressed: controller.skipPhase,
-                              ),
-                              _barIcon(
-                                Icons.tune,
-                                tooltip: '設定',
-                                onPressed: onOpenSettings,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 3),
+                Expanded(child: content),
                 LinearProgressIndicator(
                   value: progress,
                   minHeight: 2,
@@ -172,109 +224,7 @@ class TimerBar extends StatelessWidget {
                 ),
               ],
             ),
-          );
-        } else {
-          // 緊湊模式
-          final viz = isFocus
-              ? Taipei101(
-                  progress: progress,
-                  celebrating: controller.celebrating,
-                  width: 27,
-                  accent: accent,
-                  dim: dim,
-                  onTap: onToggleExpanded,
-                )
-              : Hourglass(
-                  progress: progress,
-                  running: controller.running,
-                  width: 27,
-                  accent: accent,
-                  dim: dim,
-                  onTap: onToggleExpanded,
-                );
-          content = _FlashBackground(
-            controller: controller,
-            accent: accent,
-            child: Stack(
-              children: [
-                Positioned(
-                  left: 12,
-                  right: 4,
-                  top: 0,
-                  bottom: 2,
-                  child: Row(
-                    children: [
-                      viz,
-                      const SizedBox(width: 6),
-                      Text(
-                        controller.celebrating
-                            ? '${controller.phase.label} 🎉'
-                            : controller.phase.label,
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          color: colorScheme.onSurface.withValues(alpha: 0.7),
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Center(
-                          child: Text(
-                            controller.remainingLabel,
-                            style: TextStyle(
-                              fontSize: 21,
-                              fontWeight: FontWeight.w700,
-                              height: 1.0,
-                              color: accent,
-                              fontFeatures: [FontFeature.tabularFigures()],
-                            ),
-                          ),
-                        ),
-                      ),
-                      _barIcon(
-                        controller.running ? Icons.pause : Icons.play_arrow,
-                        tooltip: controller.running ? '暫停' : '開始',
-                        onPressed: controller.toggle,
-                        filled: true,
-                      ),
-                      _barIcon(
-                        Icons.restart_alt,
-                        tooltip: '重設',
-                        onPressed: controller.resetPhase,
-                      ),
-                      _barIcon(
-                        Icons.skip_next,
-                        tooltip: '跳過',
-                        onPressed: controller.skipPhase,
-                      ),
-                      _barIcon(
-                        Icons.tune,
-                        tooltip: '設定',
-                        onPressed: onOpenSettings,
-                      ),
-                    ],
-                  ),
-                ),
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: 0,
-                  child: LinearProgressIndicator(
-                    value: progress,
-                    minHeight: 2,
-                    color: accent,
-                    backgroundColor: Colors.transparent,
-                  ),
-                ),
-              ],
-            ),
-          );
-        }
-        // 整條可拖曳移動視窗；雙擊開始 / 暫停。
-        return GestureDetector(
-          onPanStart: (_) => WindowService.startDragging(),
-          onDoubleTap: controller.toggle,
-          child: content,
+          ),
         );
       },
     );
@@ -284,24 +234,27 @@ class TimerBar extends StatelessWidget {
     IconData icon, {
     required String tooltip,
     VoidCallback? onPressed,
-    bool filled = false,
+    Color? fill,
   }) {
-    const density = VisualDensity(horizontal: -4, vertical: -4);
-    if (filled) {
-      return IconButton.filledTonal(
-        onPressed: onPressed,
-        tooltip: tooltip,
-        visualDensity: density,
-        iconSize: 18,
-        icon: Icon(icon),
-      );
-    }
-    return IconButton(
-      onPressed: onPressed,
-      tooltip: tooltip,
-      visualDensity: density,
-      iconSize: 18,
-      icon: Icon(icon),
+    return SizedBox.square(
+      dimension: expanded ? 35 : 38,
+      child: Center(
+        child: IconButton(
+          onPressed: onPressed,
+          tooltip: tooltip,
+          icon: Icon(icon),
+          style: IconButton.styleFrom(
+            backgroundColor: fill,
+            foregroundColor: fill == null
+                ? const Color(0xFF34465E)
+                : Colors.white,
+            iconSize: fill == null ? 19 : 21,
+            padding: EdgeInsets.zero,
+            minimumSize: const Size.square(30),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
+        ),
+      ),
     );
   }
 }

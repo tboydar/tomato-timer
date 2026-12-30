@@ -1,8 +1,11 @@
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
+import 'package:flutter/widgets.dart';
 
-/// 3D 工作場景 🏗️（自製迷你 3D 引擎：旋轉相機 + 透視投影 + 面排序）
+import 'hourglass.dart';
+
+/// 3D 工作場景 🏗️（自製迷你 3D 引擎：透視投影 + 分層繪製）
 ///
 /// 中央是戴安全帽的火柴工人在書桌前工作：
 /// - 專注：打字動畫，左邊的台北 101 隨進度一節一節長高
@@ -38,429 +41,778 @@ class WorkScene extends StatefulWidget {
 
 class _WorkSceneState extends State<WorkScene>
     with SingleTickerProviderStateMixin {
-  late final AnimationController _clock = AnimationController(
-    vsync: this,
-    duration: const Duration(days: 365),
-  )..addListener(_update)..repeat();
-
-  double _blend = 0; // 0 = 工作姿勢, 1 = 放鬆姿勢
-  double _cheer = 0; // 0..1 舉手慶祝
-  Duration _last = Duration.zero;
-
-  void _update() {
-    final now = _clock.lastElapsedDuration ?? _last;
-    final dt = (now - _last).inMicroseconds / 1e6;
-    _last = now;
-    final step = dt.clamp(0.0, 0.1);
-    final targetBlend = widget.isFocus ? 0.0 : 1.0;
-    final targetCheer = widget.celebrating ? 1.0 : 0.0;
-    _blend += (targetBlend - _blend) * (step * 6).clamp(0.0, 1.0);
-    _cheer += (targetCheer - _cheer) * (step * 10).clamp(0.0, 1.0);
-  }
+  late final _motion = _Motion(this);
 
   @override
   void dispose() {
-    _clock.dispose();
+    _motion.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    return CustomPaint(
-      size: Size(widget.width, widget.height),
-      painter: _ScenePainter(
-        time: _last.inMicroseconds / 1e6,
-        blend: _blend,
-        cheer: _cheer,
-        progress: widget.progress.clamp(0.0, 1.0),
-        isFocus: widget.isFocus,
-        celebrating: widget.celebrating,
-        accent: widget.accent,
-        ink: widget.ink,
-        dim: widget.dim,
+    final animate = !MediaQuery.disableAnimationsOf(context);
+    _motion.sync(widget, animate);
+    return SizedBox(
+      width: widget.width,
+      height: widget.height,
+      child: FittedBox(
+        child: SizedBox(
+          width: 300,
+          height: 130,
+          child: Stack(
+            alignment: Alignment.topLeft,
+            children: [
+              Positioned.fill(
+                child: RepaintBoundary(
+                  child: CustomPaint(painter: _ScenePainter(widget, _motion)),
+                ),
+              ),
+              if (!widget.isFocus)
+                Positioned(
+                  left: 28,
+                  bottom: 27,
+                  child: IgnorePointer(
+                    child: Hourglass(
+                      progress: widget.progress,
+                      running: widget.running && animate,
+                      width: 48,
+                      accent: widget.accent,
+                      dim: widget.dim,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
       ),
     );
   }
 }
 
-class _ScenePainter extends CustomPainter {
-  _ScenePainter({
-    required this.time,
-    required this.blend,
-    required this.cheer,
-    required this.progress,
-    required this.isFocus,
-    required this.celebrating,
-    required this.accent,
-    required this.ink,
-    required this.dim,
-  });
-
-  final double time;
-  final double blend;
-  final double cheer;
-  final double progress;
-  final bool isFocus;
-  final bool celebrating;
-  final Color accent;
-  final Color ink;
-  final Color dim;
-
-  // 相機參數
-  static const _yaw = -0.46;
-  static const _pitch = 0.22;
-  static const _fl = 430.0;
-  static const _dist = 520.0;
-
-  Offset _p(Size s, double x, double y, double z) {
-    final cy = math.cos(_yaw), sy = math.sin(_yaw);
-    final cp = math.cos(_pitch), sp = math.sin(_pitch);
-    final x1 = x * cy + z * sy;
-    final z1 = -x * sy + z * cy;
-    final y2 = y * cp - z1 * sp;
-    final z2 = y * sp + z1 * cp;
-    final k = _fl / (z2 + _dist);
-    return Offset(s.width / 2 + x1 * k, s.height * 0.64 - y2 * k);
+/// 時鐘直接通知 CustomPainter。暫停或開啟「減少動態效果」時不排動畫幀。
+class _Motion extends ChangeNotifier {
+  _Motion(TickerProvider vsync) {
+    _ticker = vsync.createTicker(_tick);
   }
+
+  late final Ticker _ticker;
+  Duration _last = Duration.zero;
+  double time = 0;
+  double relax = 0;
+  double cheer = 0;
+  double _restTarget = 0;
+  double _cheerTarget = 0;
+  double floorPulse = 0;
+  int _floor = 0;
+
+  void sync(WorkScene scene, bool animate) {
+    final floor = (scene.progress * 101).floor();
+    if (_ticker.isActive && scene.isFocus && floor > _floor) floorPulse = 1;
+    _floor = floor;
+    _restTarget = scene.isFocus || scene.celebrating ? 0 : 1;
+    _cheerTarget = scene.celebrating ? 1 : 0;
+    if (animate && (scene.running || scene.celebrating)) {
+      if (!_ticker.isActive) {
+        _last = Duration.zero;
+        _ticker.start();
+      }
+    } else {
+      _ticker.stop();
+      relax = _restTarget;
+      cheer = _cheerTarget;
+      floorPulse = 0;
+    }
+  }
+
+  void _tick(Duration elapsed) {
+    final dt = (elapsed - _last).inMicroseconds / 1e6;
+    // 限制置頂小動畫的重繪頻率，避免 120 Hz 螢幕上不必要的耗電。
+    if (dt < 0.03) return;
+    _last = elapsed;
+    time += dt;
+    relax += (_restTarget - relax) * (1 - math.exp(-6 * dt));
+    cheer += (_cheerTarget - cheer) * (1 - math.exp(-10 * dt));
+    floorPulse = math.max(0, floorPulse - dt * 1.45);
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _ticker.dispose();
+    super.dispose();
+  }
+}
+
+class _ScenePainter extends CustomPainter {
+  _ScenePainter(this.scene, this.motion) : super(repaint: motion);
+
+  final WorkScene scene;
+  final _Motion motion;
 
   @override
   void paint(Canvas canvas, Size size) {
-    // 世界座標以 300x130 為基準，等比縮放。
-    final gs = size.height / 130;
     canvas.save();
-    canvas.translate(size.width / 2, 0);
-    canvas.scale(gs);
-    canvas.translate(-150, 0);
-    final s = const Size(300, 130);
-
-    _drawGrid(canvas, s);
-    if (isFocus) _drawTower(canvas, s);
-    _drawShadow(canvas, s);
-    _drawDeskSetup(canvas, s);
-    _drawPlant(canvas, s);
-    _drawWorker(canvas, s);
-    if (celebrating) _drawSparkles(canvas, s);
+    canvas.clipRect(Offset.zero & size);
+    _Workshop(canvas, scene, motion).draw();
     canvas.restore();
-  }
-
-  // ---------- 場景元素 ----------
-
-  void _drawGrid(Canvas canvas, Size s) {
-    final paint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 0.8
-      ..color = dim.withValues(alpha: 0.35);
-    const range = 100.0, step = 20.0, near = 42.0, far = -110.0;
-    for (var gx = -range; gx <= range; gx += step) {
-      canvas.drawLine(_p(s, gx, 0, far), _p(s, gx, 0, near), paint);
-    }
-    for (var gz = far; gz <= near; gz += step) {
-      canvas.drawLine(_p(s, -range, 0, gz), _p(s, range, 0, gz), paint);
-    }
-  }
-
-  void _drawBox(
-    Canvas canvas,
-    Size s, {
-    required double x,
-    required double y,
-    required double z,
-    required double w,
-    required double h,
-    required double d,
-    required Color color,
-    bool filled = true,
-    Paint? outline,
-  }) {
-    final hx = w / 2, hy = h / 2, hd = d / 2;
-    final corners = <List<double>>[
-      [x - hx, y - hy, z - hd], [x + hx, y - hy, z - hd],
-      [x + hx, y + hy, z - hd], [x - hx, y + hy, z - hd],
-      [x - hx, y - hy, z + hd], [x + hx, y - hy, z + hd],
-      [x + hx, y + hy, z + hd], [x - hx, y + hy, z + hd],
-    ];
-    // 面：前、右、左、上、後（底面不畫），各給明暗
-    const faces = [
-      [4, 5, 6, 7],
-      [1, 2, 6, 5],
-      [0, 3, 7, 4],
-      [0, 1, 5, 4],
-      [0, 1, 2, 3],
-    ];
-    const shades = [1.0, 0.74, 0.74, 1.12, 0.6];
-    for (var i = 0; i < faces.length; i++) {
-      final pts =
-          faces[i].map((c) => _p(s, corners[c][0], corners[c][1], corners[c][2])).toList();
-      final path = Path()..addPolygon(pts, true);
-      if (!filled) {
-        canvas.drawPath(path, outline ?? (Paint()..color = dim));
-        continue;
-      }
-      final shade = shades[i];
-      final c = shade >= 1
-          ? Color.lerp(color, Colors.white, shade - 1)!
-          : Color.lerp(color, Colors.black, 1 - shade)!;
-      canvas.drawPath(path, Paint()..color = c);
-    }
-  }
-
-  void _drawTower(Canvas canvas, Size s) {
-    final floors = progress * 101;
-    final outline = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.0
-      ..color = dim;
-    const bx = -70.0, bz = -55.0;
-
-    // 以基座地面點為中心縮小整座塔，避免超出畫面
-    final base = _p(s, bx, 0, bz);
-    canvas.save();
-    canvas.translate(base.dx, base.dy);
-    canvas.scale(0.6);
-    canvas.translate(-base.dx, -base.dy);
-
-    var tierBottom = 0.0;
-    final podiumH = 14.0;
-
-    // 基座（5 樓）：填滿部分 + 藍圖線框
-    final podiumDone = (floors / 5).clamp(0.0, 1.0);
-    if (podiumDone > 0.03) {
-      _drawBox(canvas, s,
-          x: bx,
-          y: podiumH * podiumDone / 2,
-          z: bz,
-          w: 26, h: podiumH * podiumDone, d: 26,
-          color: accent, outline: outline);
-    }
-    if (podiumDone < 0.97) {
-      _drawBox(canvas, s,
-          x: bx,
-          y: podiumH * podiumDone + podiumH * (1 - podiumDone) / 2,
-          z: bz,
-          w: 26, h: podiumH * (1 - podiumDone), d: 26,
-          color: accent, filled: false, outline: outline);
-    }
-    tierBottom = podiumH;
-
-    // 塔身 8 節（每節 12 樓）
-    for (var tier = 0; tier < 8; tier++) {
-      final done =
-          (floors - 5 - tier * 12).clamp(0.0, 12.0) / 12.0;
-      final w = 24.0 - tier * 2.2;
-      final h = 10.5;
-      if (h * done > 0.5) {
-        _drawBox(canvas, s,
-            x: bx,
-            y: tierBottom + h * done / 2,
-            z: bz,
-            w: w, h: h * done, d: w,
-            color: accent, outline: outline);
-      }
-      // 未完工部分畫藍圖線框
-      if (done < 0.98) {
-        _drawBox(canvas, s,
-            x: bx,
-            y: tierBottom + h * done + (h * (1 - done)) / 2,
-            z: bz,
-            w: w, h: h * (1 - done), d: w,
-            color: accent, filled: false, outline: outline);
-      }
-      tierBottom += h;
-    }
-
-    // 尖塔：完工亮起
-    if (progress >= 0.999) {
-      final spirePaint = Paint()
-        ..strokeWidth = 2.4
-        ..strokeCap = StrokeCap.round
-        ..color = const Color(0xFFFFC107);
-      canvas.drawLine(
-          _p(s, bx, tierBottom, bz), _p(s, bx, tierBottom + 12, bz),
-          spirePaint);
-    }
-
-    canvas.restore();
-  }
-
-  void _drawShadow(Canvas canvas, Size s) {
-    final paint = Paint()..color = const Color(0x14000000);
-    canvas.drawCircle(_p(s, 0, 0.1, 4), 30, paint);
-    canvas.drawCircle(_p(s, -66, 0.1, -55), 22, Paint()
-      ..color = const Color(0x0d000000));
-  }
-
-  void _drawDeskSetup(Canvas canvas, Size s) {
-    final wood = Color.lerp(accent, Colors.brown, 0.45)!;
-    // 桌腳
-    for (final dx in const [-28.0, 28.0]) {
-      for (final dz in const [-8.0, 16.0]) {
-        _drawBox(canvas, s, x: dx, y: 12.5, z: dz, w: 2.6, h: 25, d: 2.6,
-            color: wood);
-      }
-    }
-    // 桌面
-    _drawBox(canvas, s, x: 0, y: 26.5, z: 4, w: 64, h: 3, d: 30,
-        color: wood);
-    // 螢幕（微傾斜的矩形）
-    final screenDark = Color.lerp(ink, Colors.black, 0.35)!;
-    final quad = Path()
-      ..addPolygon([
-        _p(s, 1, 28.5, -1), _p(s, 17, 28.5, -1),
-        _p(s, 17, 38.5, -7), _p(s, 1, 38.5, -7),
-      ], true);
-    canvas.drawPath(quad, Paint()..color = screenDark);
-    final glow = Path()
-      ..addPolygon([
-        _p(s, 2.4, 29.6, -1.6), _p(s, 15.6, 29.6, -1.6),
-        _p(s, 15.6, 37, -6.2), _p(s, 2.4, 37, -6.2),
-      ], true);
-    canvas.drawPath(glow, Paint()
-      ..color = Color.lerp(accent, Colors.white, 0.55)!
-          .withValues(alpha: 0.9));
-    // 鍵盤
-    _drawBox(canvas, s, x: 3, y: 28.6, z: 9, w: 13, h: 0.8, d: 5,
-        color: screenDark);
-    // 椅子
-    final chair = Color.lerp(ink, Colors.black, 0.15)!;
-    _drawBox(canvas, s, x: 0, y: 32, z: -16, w: 15, h: 2.6, d: 15,
-        color: chair);
-    for (final dx in const [-5.5, 5.5]) {
-      for (final dz in const [-5.5, 5.5]) {
-        canvas.drawLine(_p(s, dx, 31, dz), _p(s, dx * 1.5, 0, dz * 1.6),
-            Paint()
-              ..strokeWidth = 2
-              ..color = chair);
-      }
-    }
-    _drawBox(canvas, s, x: 0, y: 47, z: -22.5, w: 3, h: 28, d: 2.5,
-        color: chair); // 椅背
-  }
-
-  void _drawWorker(Canvas canvas, Size s) {
-    final t = time;
-    final workW = 1 - blend; // 工作姿勢權重
-    final bodyBob = math.sin(t * 9) * 1.0 * workW +
-        math.sin(t * 2.4) * 1.2 * blend;
-    final hop = math.sin(t * 7).abs() * 3.2 * cheer;
-
-    Offset j(double wx, double wy, double wz, double rx, double ry,
-        double rz) {
-      final bx2 = wx + (rx - wx) * blend;
-      final by2 = wy + (ry - wy) * blend + bodyBob + hop;
-      final bz2 = wz + (rz - wz) * blend;
-      return _p(s, bx2, by2, bz2);
-    }
-
-    // 關節（工作姿勢 / 放鬆姿勢）
-    final typingL = math.sin(t * 9) * 1.8 * workW;
-    final typingR = math.sin(t * 9 + 2.1) * 1.8 * workW;
-    final hip = j(0, 36, -16, 0, 36, -16);
-    final neck = j(0, 58, -17, 0, 56, -24);
-    final headC = j(0, 66, -17, 0, 64, -24);
-    final elbowL = j(-11, 47, -8, -11, 52, -20);
-    final elbowR = j(11, 47, -8, 11, 52, -20);
-    final handL = j(-4, 30.5 + typingL, 0, -4, 68, -26);
-    final handR = j(4, 30.5 + typingR, 0, 4, 68, -26);
-    final kneeL = j(-9, 18, -10, -11, 17, -2);
-    final kneeR = j(9, 18, -10, 11, 17, -2);
-    final footL = j(-9, 1, -2, -11, 1, 10);
-    final footR = j(9, 1, -2, 11, 1, 10);
-
-    // 慶祝：舉手
-    Offset cheerMix(Offset normal, Offset cheered) {
-      return Offset.lerp(normal, cheered, cheer)!;
-    }
-
-    final shoulderL = Offset.lerp(
-        _p(s, -7, 57, -17), _p(s, -8, 58, -17), blend)!;
-    final shoulderR = Offset.lerp(
-        _p(s, 7, 57, -17), _p(s, 8, 58, -17), blend)!;
-    final handLC = cheerMix(handL, _p(s, -13, 76 + hop, -14));
-    final handRC = cheerMix(handR, _p(s, 13, 76 + hop, -14));
-    final elbowLC = cheerMix(elbowL, _p(s, -16, 64, -14));
-    final elbowRC = cheerMix(elbowR, _p(s, 16, 64, -14));
-
-    final limb = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round
-      ..strokeWidth = 3.4
-      ..color = ink;
-    final torso = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round
-      ..strokeWidth = 5.4
-      ..color = ink;
-
-    // 腿
-    canvas.drawLine(hip, kneeL, limb);
-    canvas.drawLine(kneeL, footL, limb);
-    canvas.drawLine(hip, kneeR, limb);
-    canvas.drawLine(kneeR, footR, limb);
-    // 身體
-    canvas.drawLine(hip, neck, torso);
-    // 手臂
-    canvas.drawLine(shoulderL, elbowLC, limb);
-    canvas.drawLine(elbowLC, handLC, limb);
-    canvas.drawLine(shoulderR, elbowRC, limb);
-    canvas.drawLine(elbowRC, handRC, limb);
-    // 頭 + 安全帽
-    final headR = 5.6;
-    canvas.drawCircle(headC, headR, Paint()..color = ink);
-    final hat = Paint()..color = accent;
-    canvas.drawArc(
-      Rect.fromCircle(center: headC, radius: headR + 1.2),
-      math.pi, math.pi, true, hat,
-    );
-    canvas.drawLine(
-      Offset(headC.dx - headR - 2.6, headC.dy - 1.4),
-      Offset(headC.dx + headR + 2.6, headC.dy - 1.4),
-      Paint()
-        ..strokeWidth = 1.8
-        ..strokeCap = StrokeCap.round
-        ..color = accent,
-    );
-    // 打字中的鍵盤震動小星星
-    if (workW > 0.6 && !celebrating) {
-      final spark = (math.sin(t * 9) > 0.92);
-      if (spark) {
-        canvas.drawCircle(
-            Offset(handR.dx + 3, handR.dy - 3), 1.1,
-            Paint()..color = accent);
-      }
-    }
-  }
-
-  void _drawPlant(Canvas canvas, Size s) {
-    // 右前方小盆栽，讓畫面平衡
-    _drawBox(canvas, s, x: 52, y: 4, z: 20, w: 9, h: 8, d: 9,
-        color: Color.lerp(accent, Colors.orange, 0.5)!);
-    final leaf = Paint()
-      ..strokeWidth = 2.6
-      ..strokeCap = StrokeCap.round
-      ..color = const Color(0xFF66BB6A);
-    final sway = math.sin(time * 1.8) * 1.2;
-    canvas.drawLine(_p(s, 52, 8, 20), _p(s, 52 + sway, 20, 20), leaf);
-    canvas.drawLine(_p(s, 52, 10, 20), _p(s, 48 + sway, 17, 20), leaf);
-    canvas.drawLine(_p(s, 52, 10, 20), _p(s, 56 + sway, 16, 20), leaf);
-  }
-
-  void _drawSparkles(Canvas canvas, Size s) {
-    final paint = Paint()
-      ..strokeWidth = 1.6
-      ..strokeCap = StrokeCap.round
-      ..color = const Color(0xFFFFC107);
-    final t = time;
-    for (final spec in const [
-      [-30.0, 78.0, 1.0], [-92.0, 62.0, 1.7], [24.0, 66.0, 0.7],
-    ]) {
-      final tw = (math.sin(t * 6 + spec[2] * 5) + 1) / 2;
-      final c = _p(s, spec[0], spec[1], -20);
-      final r = 3.2 * tw * spec[2];
-      canvas.drawLine(Offset(c.dx - r, c.dy), Offset(c.dx + r, c.dy), paint);
-      canvas.drawLine(Offset(c.dx, c.dy - r), Offset(c.dx, c.dy + r), paint);
-    }
   }
 
   @override
-  bool shouldRepaint(_ScenePainter old) => true;
+  bool shouldRepaint(_ScenePainter old) => old.scene != scene;
+}
+
+const _white = Color(0xFFFFFFFF);
+const _navy = Color(0xFF263852);
+const _slate = Color(0xFF506883);
+const _gold = Color(0xFFFFB52C);
+const _cream = Color(0xFFFFF4CF);
+
+Color _mix(Color a, Color b, double t) => Color.lerp(a, b, t)!;
+
+/// 世界座標：x 向右，y 向上，z 朝向觀察者。固定相機略往下看。
+Offset _p(double x, double y, double z) {
+  final depth = x * 0.396 + z * 0.918;
+  final scale = 535 / (540 - depth * 0.957 - y * 0.29);
+  return Offset(
+    150 + (x * 0.918 - z * 0.396) * scale,
+    99 + (depth * 0.29 - y * 0.957) * scale,
+  );
+}
+
+class _Workshop {
+  _Workshop(this.canvas, this.scene, this.motion);
+  final Canvas canvas;
+  final WorkScene scene;
+  final _Motion motion;
+
+  double get t => motion.time;
+  late final ink = _mix(_navy, scene.ink, 0.2).withValues(alpha: 1);
+  late final accent = scene.accent;
+  late final blueprint = _mix(const Color(0xFF417798), scene.dim, 0.12);
+  late final stretch = _stretch();
+  late final lean = math.max(motion.relax, stretch) * (1 - motion.cheer);
+  late final hop = math.sin(t * 7).abs() * 5 * motion.cheer;
+  late final working = (1 - lean) * (1 - motion.cheer);
+  late final breath = math.sin(t * 2.5) * 1.1;
+  late final rhythm = t * 15 + math.sin(t * 4.2) * 1.3;
+  late final typing = working * (math.sin(t * 2.4) * 2 + 1.45).clamp(0.0, 1.0);
+
+  double _stretch() {
+    final phase = (t % 20 - 16) / 2.8;
+    if (phase < 0 || phase > 1) return 0;
+    return Curves.easeInOut.transform(math.sin(phase * math.pi));
+  }
+
+  void draw() {
+    _floor();
+    if (scene.isFocus) _tower();
+    _plant();
+    _chair();
+    _deskLegs(-19);
+    _body();
+    _deskLegs(20);
+    _desktop();
+    _arms();
+    _head();
+    if (scene.celebrating) {
+      for (final (x, y, phase) in const [
+        (85.0, 22.0, 0.0),
+        (175.0, 14.0, 2.0),
+        (206.0, 26.0, 4.0),
+        (71.0, 47.0, 1.0),
+      ]) {
+        _star(Offset(x, y), 4 + math.sin(t * 7 + phase) * 2, _gold);
+      }
+    }
+  }
+
+  Paint _fill(Color color) => Paint()..color = color;
+
+  Paint _gradient(Rect rect, List<Color> colors, {bool across = false}) =>
+      Paint()
+        ..shader = LinearGradient(
+          begin: across ? Alignment.centerLeft : Alignment.topCenter,
+          end: across ? Alignment.centerRight : Alignment.bottomCenter,
+          colors: colors,
+        ).createShader(rect);
+
+  void _line(Offset a, Offset b, double width, Color color) => canvas.drawLine(
+    a,
+    b,
+    _fill(color)
+      ..strokeWidth = width
+      ..strokeCap = StrokeCap.round,
+  );
+
+  void _face(List<Offset> points, Color light, Color dark) {
+    final path = Path()..addPolygon(points, true);
+    canvas.drawPath(path, _gradient(path.getBounds(), [light, dark]));
+  }
+
+  void _shadow(Offset center, double rx, double ry, [double alpha = 0.23]) {
+    canvas.save();
+    canvas.translate(center.dx, center.dy);
+    canvas.scale(rx, ry);
+    const bounds = Rect.fromLTRB(-1, -1, 1, 1);
+    canvas.drawOval(
+      bounds,
+      Paint()
+        ..shader = RadialGradient(
+          colors: [
+            _navy.withValues(alpha: alpha),
+            _navy.withValues(alpha: 0),
+          ],
+        ).createShader(bounds),
+    );
+    canvas.restore();
+  }
+
+  void _star(Offset c, double r, Color color) {
+    final path = Path()..moveTo(c.dx, c.dy - r);
+    for (final corner in [
+      Offset(r, 0),
+      Offset(0, r),
+      Offset(-r, 0),
+      Offset(0, -r),
+    ]) {
+      path.quadraticBezierTo(c.dx, c.dy, c.dx + corner.dx, c.dy + corner.dy);
+    }
+    canvas.drawPath(path, _fill(color));
+  }
+
+  void _floor() {
+    // 同一透視平面上疊一層橢圓漸淡的網格，遠處自然消失。
+    canvas.save();
+    canvas.translate(150, 94);
+    canvas.scale(1, 0.24);
+    Offset grid(double x, double z) {
+      final pt = _p(x, 0, z);
+      return Offset(pt.dx - 150, (pt.dy - 94) / 0.24);
+    }
+
+    final mesh = Path();
+    void edge(Offset a, Offset b) => mesh
+      ..moveTo(a.dx, a.dy)
+      ..lineTo(b.dx, b.dy);
+    for (double i = -216; i <= 216; i += 18) {
+      edge(grid(i, -216), grid(i, 216));
+      edge(grid(-216, i), grid(216, i));
+    }
+    const bounds = Rect.fromLTRB(-150, -150, 150, 150);
+    final tint = _mix(blueprint, scene.dim, 0.35);
+    canvas.drawPath(
+      mesh,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.4
+        ..shader = RadialGradient(
+          colors: [
+            tint.withValues(alpha: 0.22),
+            tint.withValues(alpha: 0.14),
+            tint.withValues(alpha: 0),
+          ],
+          stops: const [0, 0.65, 1],
+        ).createShader(bounds),
+    );
+    canvas.restore();
+    _shadow(const Offset(158, 101), 83, 16, 0.16);
+    _shadow(const Offset(128, 98), 31, 8);
+    _shadow(const Offset(54, 101), 32, 8);
+    _shadow(const Offset(258, 102), 26, 6);
+    _shadow(const Offset(256, 101), 13, 3, 0.32);
+  }
+
+  // 各節由下而上外擴。線稿、玻璃和施工面的四個角共用相同投影。
+  void _tower() {
+    const jade = Color(0xFF238D94), mint = Color(0xFF9AF5DA);
+    const deep = Color(0xFF235572);
+    final floors = scene.celebrating
+        ? 101.0
+        : scene.progress.clamp(0.0, 1.0) * 101;
+    final wire = blueprint.withValues(alpha: 0.68);
+    Offset point(double x, double y, double z) => _p(x - 88, y, z + 44);
+    List<Offset> ring(double y, double w) => [
+      point(-w, y, w),
+      point(w, y, w),
+      point(w, y, -w),
+      point(-w, y, -w),
+    ];
+
+    void section(
+      double y,
+      double height,
+      double foot,
+      double rim,
+      double done,
+    ) {
+      final base = ring(y, foot);
+      final top = ring(y + height, rim);
+      final built = ring(y + height * done, foot + (rim - foot) * done);
+      for (var side = 0; side < 2; side++) {
+        final a = side, b = side + 1;
+        if (done < 1) {
+          final draft = [built[a], built[b], top[b], top[a]];
+          final path = Path()..addPolygon(draft, true);
+          canvas.drawPath(
+            path,
+            _fill(blueprint.withValues(alpha: side == 0 ? 0.07 : 0.16)),
+          );
+          canvas.drawPath(
+            path,
+            _fill(wire)
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 0.72,
+          );
+          if (side == 0) {
+            _line(
+              Offset.lerp(built[a], built[b], 0.5)!,
+              Offset.lerp(top[a], top[b], 0.5)!,
+              0.5,
+              wire,
+            );
+          }
+        }
+        if (done == 0) continue;
+        _face(
+          [base[a], base[b], built[b], built[a]],
+          side == 0 ? const Color(0xFF63D5C0) : jade,
+          side == 0 ? jade : deep,
+        );
+        for (var column = 1; column < (side == 0 ? 5 : 2); column++) {
+          final u = column / (side == 0 ? 5 : 2);
+          final bottom = Offset.lerp(base[a], base[b], u)!;
+          final end = Offset.lerp(built[a], built[b], u)!;
+          _line(bottom, end, 0.65, deep.withValues(alpha: 0.62));
+          if (done > 0.55 && (column + y.round()) % 3 == 0) {
+            _line(
+              Offset.lerp(bottom, end, 0.36)!,
+              Offset.lerp(bottom, end, 0.64)!,
+              1.3,
+              _cream,
+            );
+          }
+        }
+        _line(base[a], base[b], 0.9, deep);
+        _line(built[a], built[b], 1, done < 1 ? _gold : mint);
+      }
+      if (done > 0) {
+        _face(built, mint, jade);
+        _line(built[0], built[1], 1.1, done < 1 ? _gold : mint);
+      }
+    }
+
+    section(0, 15, 14, 9, (floors / 5).clamp(0.0, 1.0));
+    for (int i = 0; i < 8; i++) {
+      final w = 11.4 - i * 0.46;
+      section(
+        15 + i * 8.0,
+        8,
+        w - 2.1,
+        w,
+        ((floors - 5 - i * 12) / 12).clamp(0.0, 1.0),
+      );
+    }
+    final finished = floors >= 101;
+    section(79, 5, 4, 3, finished ? 1 : 0);
+    final tip = point(0, 92, 0);
+    _line(point(0, 84, 0), tip, 1.3, finished ? _gold : wire);
+    if (finished) {
+      _star(tip, 4 + math.sin(t * 6), _gold);
+      canvas.drawCircle(tip, 1.3, _fill(_cream));
+    } else if (scene.running) {
+      final h = floors < 5 ? floors * 3 : 15 + (floors - 5) * 8 / 12;
+      final radius = floors < 5
+          ? 14 - floors
+          : 9.3 -
+                ((floors - 5) / 12).floor() * 0.46 +
+                (floors - 5) % 12 * 2.1 / 12;
+      final marker = point(math.sin(t * 1.9) * radius, h, radius);
+      final pulse = motion.floorPulse;
+      canvas.drawCircle(marker, 1.55, _fill(_gold));
+      if (pulse > 0) {
+        _star(marker.translate(0, -7 * (1 - pulse)), 5 * pulse, _gold);
+        canvas.drawCircle(
+          marker,
+          8 * (1 - pulse),
+          _fill(_gold.withValues(alpha: pulse))
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1,
+        );
+      }
+    }
+  }
+
+  void _chair() {
+    const teal = Color(0xFF327B88), edge = Color(0xFF7ACDC2);
+    final post = _p(-29, 6, 0);
+    _line(_p(-29, 20, 0), post, 4, _slate);
+    for (final (x, z) in const [
+      (-43.0, -7.0),
+      (-16.0, -8.0),
+      (-44.0, 8.0),
+      (-18.0, 9.0),
+    ]) {
+      final end = _p(x, 2.5, z);
+      _line(post, end, 2.8, _slate);
+      canvas.drawCircle(end, 2.5, _fill(ink));
+    }
+    _line(_p(-31, 20, 0), _p(-44, 20, 0), 3, ink);
+    _line(_p(-44, 20, 0), _p(-48, 43, 0), 3, ink);
+    canvas.save();
+    final back = _p(-47, 36, 0);
+    canvas.translate(back.dx, back.dy);
+    canvas.rotate(-0.19);
+    const cushion = Rect.fromLTWH(-6, -14, 15, 25);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(cushion, const Radius.circular(6)),
+      _gradient(cushion, [edge, teal, _navy], across: true),
+    );
+    canvas.restore();
+    final seat = Rect.fromCenter(center: _p(-28, 20, 0), width: 35, height: 9);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(seat, const Radius.circular(5)),
+      _gradient(seat, [edge, teal, _navy]),
+    );
+  }
+
+  void _deskLegs(double z) {
+    for (final x in [19.0, 62.0]) {
+      final foot = _p(x, 1, z);
+      _shadow(foot.translate(1, 1), 9, 2.6, 0.35);
+      _line(_p(x, 35, z), foot, 5, ink);
+      _line(_p(x - 1, 34, z), _p(x - 1, 4, z), 1.6, _slate);
+      _line(_p(x, 3, z), foot, 4.8, const Color(0xFFBC754E));
+    }
+  }
+
+  void _desktop() {
+    const oak = Color(0xFFDE8A51), walnut = Color(0xFF995038);
+    final left = _p(-1, 38, 25), right = _p(70, 38, 25), back = _p(70, 38, -25);
+    _face([left, right, _p(70, 33, 25), _p(-1, 33, 25)], oak, walnut);
+    _face([right, back, _p(70, 33, -25), _p(70, 33, 25)], walnut, oak);
+    _face(
+      [left, right, back, _p(-1, 38, -25)],
+      const Color(0xFFFFE5B3),
+      const Color(0xFFF6AA66),
+    );
+    _line(left, right, 1.1, _cream);
+    for (final z in [-17.0, 16.0]) {
+      _line(_p(0, 38, z), _p(69, 38, z), 0.65, oak.withValues(alpha: 0.5));
+    }
+
+    // 窄邊框螢幕、底座及反射光。
+    final stand = _p(37, 38, -4);
+    _shadow(stand, 21, 3);
+    _line(stand.translate(-9, 0), stand.translate(9, 0), 2.4, ink);
+    _line(stand, stand.translate(0, -8), 4, _slate);
+    final screen = Rect.fromCenter(
+      center: _p(37, 57, -5),
+      width: 43,
+      height: 27,
+    );
+    canvas.save();
+    canvas.translate(screen.center.dx, screen.center.dy);
+    canvas.rotate(-0.055);
+    final bezel = screen.shift(-screen.center);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(bezel, const Radius.circular(3)),
+      _gradient(bezel, [_slate, ink]),
+    );
+    final glass = bezel.deflate(2.3);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(glass, const Radius.circular(1.4)),
+      _gradient(glass, [ink, const Color(0xFF316483)]),
+    );
+    _line(
+      const Offset(-16, -8),
+      const Offset(-3, -8),
+      1.3,
+      const Color(0xFF91EFE9),
+    );
+    for (var i = 0; i < 4; i++) {
+      final y = -4 + i * 3.5;
+      final start = i.isOdd ? -10.0 : -14.0;
+      _line(
+        Offset(start, y),
+        Offset(start + 5, y),
+        1.35,
+        i.isOdd ? _gold : const Color(0xFFFF927A),
+      );
+      _line(
+        Offset(start + 8, y),
+        Offset(start + 14 + i * 2, y),
+        1.35,
+        const Color(0xFF93DDE8),
+      );
+    }
+    if (scene.running && t % 1 < 0.56) {
+      _line(const Offset(13, 5), const Offset(13, 8), 1, _cream);
+    }
+    _face(
+      [
+        glass.topRight,
+        glass.bottomRight,
+        const Offset(3, 11),
+        const Offset(13, -11),
+      ],
+      const Color(0x30FFFFFF),
+      const Color(0x04FFFFFF),
+    );
+    canvas.restore();
+
+    _face(
+      [_p(1, 39, -12), _p(19, 39, -12), _p(19, 39, 16), _p(1, 39, 16)],
+      _slate,
+      ink,
+    );
+    for (var x = 4.0; x < 19; x += 4) {
+      _line(_p(x, 39, -10), _p(x, 39, 13), 0.9, const Color(0xFF94BACD));
+    }
+    _mug(_p(60, 38, 12));
+  }
+
+  void _mug(Offset base) {
+    _shadow(base, 10, 2.5);
+    final cup = Rect.fromCenter(
+      center: base.translate(0, -5),
+      width: 11,
+      height: 10,
+    );
+    canvas.drawCircle(
+      cup.centerRight,
+      3.2,
+      _fill(accent)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.8,
+    );
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(cup, const Radius.circular(2.5)),
+      _gradient(cup, [
+        _mix(_cream, accent, 0.45),
+        accent,
+        _mix(accent, ink, 0.35),
+      ], across: true),
+    );
+    final rim = Rect.fromCenter(center: cup.topCenter, width: 11, height: 3.6);
+    canvas.drawOval(rim, _fill(_cream));
+    canvas.drawOval(rim.deflate(0.85), _fill(const Color(0xFF803C2A)));
+    _star(cup.center, 2.6, _cream);
+  }
+
+  late final hip = _p(-26, 25 + hop, 0);
+  late final shoulder = _p(-21 - 12 * lean, 46 + breath + hop, 0);
+  late final nod = (math.sin(2.4 * t) + 0.25 * math.sin(rhythm)) * working;
+  late final head = _p(-21 - 14 * lean, 63 + breath + hop - nod, 0);
+
+  void _joint(Offset a, Offset b, double width) {
+    _line(a, b, width, ink);
+    _line(
+      a.translate(-0.7, -0.7),
+      b.translate(-0.7, -0.7),
+      width * 0.35,
+      _slate,
+    );
+  }
+
+  void _body() {
+    for (final side in [-1, 1]) {
+      final knee = _p(-7 + lean * 3, 22 + hop, side * 7.0);
+      final heel = _p(-6 + lean * 7, 4 + hop, side * 9.0);
+      final toe = heel.translate(7, 0);
+      _joint(hip, knee, 5.2);
+      _joint(knee, heel, 4.4);
+      _line(heel, toe, 7, ink);
+      _line(heel.translate(-1, 2), toe.translate(2, 2), 1.7, _gold);
+    }
+    _line(shoulder, head, 6, ink);
+    _line(hip, shoulder, 14, ink);
+    final vest = Rect.fromPoints(hip, shoulder).inflate(5);
+    canvas.drawLine(
+      hip.translate(0, -3),
+      shoulder,
+      _gradient(vest, [_gold, accent])
+        ..strokeCap = StrokeCap.round
+        ..strokeWidth = 15,
+    );
+    final stripe = Offset.lerp(hip, shoulder, 0.35)!;
+    _line(stripe.translate(-6, -1), stripe.translate(6, 1), 2.6, _cream);
+  }
+
+  void _arms() {
+    for (final side in [-1, 1]) {
+      final reach = side == 1 ? -1.0 : 1.0;
+      final tap = (1 + math.sin(rhythm + side * 1.55)) * 1.65 * typing;
+      final joint = shoulder.translate(reach * 5, reach * -1.8);
+      final elbow = _p(-11, 36 + tap * 0.55, side * 12.0);
+      final wrist = _p(7 + math.cos(rhythm) * typing, 42 + tap, side * 9.0);
+      final raised = motion.cheer;
+      final arm = Offset.lerp(elbow, head.translate(reach * 24, 8), lean)!;
+      final hand = Offset.lerp(wrist, head.translate(reach * 18, -7), lean)!;
+      final bend = Offset.lerp(arm, head.translate(reach * 23, 5), raised)!;
+      final end = Offset.lerp(
+        hand,
+        head.translate(reach * 28, -12 - hop),
+        raised,
+      )!;
+      _joint(joint, bend, 4.5);
+      _joint(bend, end, 4);
+      _line(joint, Offset.lerp(joint, bend, 0.29)!, 7, accent);
+      canvas.drawCircle(end, 3.9, _fill(ink));
+      canvas.drawCircle(end, 3.1, _fill(_gold));
+      canvas.drawCircle(end.translate(-0.7, -1.2), 1.5, _fill(_cream));
+    }
+  }
+
+  void _head() {
+    canvas.save();
+    canvas.translate(head.dx, head.dy);
+    canvas.rotate(0.09 + nod * 0.07 - lean * 0.36 - motion.cheer * 0.16);
+    const face = Rect.fromLTRB(-15, -14, 15, 15);
+    canvas.drawOval(
+      face,
+      Paint()
+        ..shader = RadialGradient(
+          center: const Alignment(-0.42, -0.46),
+          radius: 0.92,
+          colors: [_slate, ink, const Color(0xFF14213A)],
+        ).createShader(face),
+    );
+    final smile = motion.cheer > 0.45;
+    final blink = (t + 0.8) % 4.1 < 0.14 || lean > 0.6 || smile;
+    for (final x in [-1.5, 10.0]) {
+      if (blink) {
+        canvas.drawArc(
+          Rect.fromCenter(center: Offset(x, 4.7), width: 4.2, height: 4.5),
+          math.pi,
+          math.pi,
+          false,
+          _fill(_cream)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.45
+            ..strokeCap = StrokeCap.round,
+        );
+      } else {
+        canvas.drawOval(
+          Rect.fromCenter(center: Offset(x, 3.5), width: 3.1, height: 5.2),
+          _fill(_cream),
+        );
+        canvas.drawCircle(Offset(x - 0.25, 2.4), 0.95, _fill(_white));
+      }
+      canvas.drawOval(
+        Rect.fromCenter(
+          center: Offset(x < 0 ? -5 : 11, 7.6),
+          width: 4,
+          height: 1.95,
+        ),
+        _fill(const Color(0xFFFF948B)),
+      );
+    }
+    canvas.drawArc(
+      Rect.fromCenter(
+        center: const Offset(4.5, 6.8),
+        width: smile ? 6 : 4,
+        height: smile ? 7 : 4,
+      ),
+      0.15,
+      math.pi - 0.3,
+      smile,
+      _fill(_cream)
+        ..style = smile ? PaintingStyle.fill : PaintingStyle.stroke
+        ..strokeWidth = 1.25
+        ..strokeCap = StrokeCap.round,
+    );
+
+    // 安全帽的凸脊、帽簷與番茄徽章。
+    const crown = Rect.fromLTRB(-17, -20, 17, 13);
+    const amber = Color(0xFFDD6B1A);
+    canvas.drawArc(
+      crown,
+      math.pi,
+      math.pi,
+      true,
+      Paint()
+        ..shader = const RadialGradient(
+          center: Alignment(-0.38, -0.68),
+          radius: 0.78,
+          colors: [_cream, Color(0xFFFFD143), _gold, amber],
+        ).createShader(crown),
+    );
+    const ridge = Rect.fromLTWH(-2, -21, 6, 13);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(ridge, const Radius.circular(3)),
+      _gradient(ridge, [_cream, _gold], across: true),
+    );
+    _line(const Offset(-11, -12), const Offset(-13, -8), 1.9, _cream);
+    _line(const Offset(-15, -2.1), const Offset(19, -2.1), 5, amber);
+    _line(const Offset(-16, -3.4), const Offset(19, -3.4), 4.4, _gold);
+    _line(const Offset(-15, -4.7), const Offset(17, -4.7), 0.85, _cream);
+    const badge = Offset(6, -10);
+    canvas.drawCircle(badge, 4.5, _fill(_cream));
+    canvas.drawCircle(
+      badge.translate(0, 0.55),
+      2.85,
+      _fill(const Color(0xFFEC5248)),
+    );
+    _line(
+      badge.translate(-1.5, -2.3),
+      badge.translate(0.9, -1.65),
+      1.4,
+      const Color(0xFF23825B),
+    );
+    canvas.restore();
+  }
+
+  void _plant() {
+    const pine = Color(0xFF167265),
+        leaf = Color(0xFF45B283),
+        lime = Color(0xFFABE688);
+    canvas.save();
+    final base = _p(100, 0, -35);
+    canvas.translate(base.dx, base.dy);
+    final sway = math.sin(t * 1.8) * 0.055;
+    for (final (angle, length, color) in const [
+      (-0.53, 29.0, pine),
+      (0.56, 33.0, leaf),
+      (0.0, 40.0, leaf),
+      (-1.02, 24.0, leaf),
+      (0.99, 25.0, pine),
+      (-0.18, 23.0, pine),
+    ]) {
+      canvas.save();
+      canvas.translate(0, -14);
+      canvas.rotate(angle + sway);
+      final tip = Offset(0, -length);
+      final outline = Path()
+        ..moveTo(0, 0)
+        ..quadraticBezierTo(-12, -length * 0.68, 0, -length)
+        ..quadraticBezierTo(11, -length * 0.68, 0, 0);
+      canvas.drawPath(
+        outline,
+        _gradient(outline.getBounds(), [_mix(lime, color, 0.3), color, pine]),
+      );
+      _line(Offset.zero, tip * 0.82, 0.8, lime.withValues(alpha: 0.65));
+      canvas.restore();
+    }
+    final pot = Path()
+      ..moveTo(-12, -16)
+      ..lineTo(12, -16)
+      ..lineTo(9, -2)
+      ..quadraticBezierTo(0, 3, -9, -2)
+      ..close();
+    canvas.drawPath(
+      pot,
+      _gradient(pot.getBounds(), const [
+        Color(0xFFFFD39C),
+        Color(0xFFF58D60),
+        Color(0xFFAC4F42),
+      ], across: true),
+    );
+    const lip = Rect.fromLTWH(-13, -19, 26, 5);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(lip, const Radius.circular(2)),
+      _gradient(lip, const [_cream, Color(0xFFE8895E)]),
+    );
+    canvas.restore();
+  }
 }
