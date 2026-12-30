@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:macos_window_utils/window_manipulator.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:window_manager/window_manager.dart';
 
@@ -30,13 +31,17 @@ class WindowService {
           size: Size(420, 60),
           minimumSize: Size(340, 52),
           alwaysOnTop: true,
-          title: '蕃茄鐘 Tomato Timer',
+          // setAsFrameless 模式下標題列由系統繪製，留空避免與 app 內容重複
+          title: '',
           titleBarStyle: TitleBarStyle.hidden,
         ),
         () async {
           await windowManager.setAlwaysOnTop(true);
           await windowManager.setAlignment(Alignment.topCenter);
           await windowManager.setResizable(false);
+          // setAsFrameless 之後再補一次隱藏標題列，避免系統標題文字
+          // 在透明視窗上重複顯示倒數資訊
+          await windowManager.setTitleBarStyle(TitleBarStyle.hidden);
           // 透明背景（macOS 已在 MainFlutterWindow.swift 關閉 opaque）
           try {
             await windowManager.setBackgroundColor(Colors.transparent);
@@ -44,6 +49,14 @@ class WindowService {
           await windowManager.show();
         },
       );
+      // macos_window_utils：把 FlutterView 的 layer 設成透明，
+      // 解決 Flutter 引擎 surface 不透明的問題（window_manager 做不到這層）
+      try {
+        await WindowManipulator.initialize();
+        await WindowManipulator.setWindowBackgroundColorToClear();
+      } catch (e) {
+        debugPrint('macos_window_utils 透明化失敗：$e');
+      }
       _ready = true;
     } catch (e) {
       // 初始化失敗就降級為一般視窗，app 功能照常
