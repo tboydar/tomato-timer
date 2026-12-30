@@ -8,19 +8,21 @@ class MainFlutterWindow: NSWindow {
     self.contentViewController = flutterViewController
     self.setFrame(windowFrame, display: true)
 
-    // 透明視窗背景：讓置頂橫條不擋住底下的畫面
+    // 透明視窗（最終方案）：Flutter 引擎 surface 是不透明的（引擎層限制），
+    // 清透玻璃做不到；改用 macOS 通知中心式「白色薄玻璃」—
+    // NSVisualEffectView .titlebar 材質 alpha 0.7：玻璃感明顯、
+    // 背後內容隱約透出、深色文字清晰可讀。
     self.isOpaque = false
     self.backgroundColor = NSColor.clear
 
-    // 毛玻璃（vibrancy）：底下的桌面會模糊透出來，
-    // 跟 macOS 選單列 app 一樣的質感，透明感看得到、文字也清晰
-    let visualEffectView = NSVisualEffectView(frame: NSRect(origin: .zero, size: windowFrame.size))
-    visualEffectView.material = .underWindowBackground
-    visualEffectView.blendingMode = .behindWindow
-    visualEffectView.state = .followsWindowActiveState
-    visualEffectView.wantsLayer = true
-    visualEffectView.autoresizingMask = [.width, .height]
-    self.contentView?.addSubview(visualEffectView, positioned: .below, relativeTo: nil)
+    let glass = NSVisualEffectView(frame: NSRect(origin: .zero, size: windowFrame.size))
+    glass.material = .titlebar
+    glass.blendingMode = .behindWindow
+    glass.state = .followsWindowActiveState
+    glass.wantsLayer = true
+    glass.alphaValue = 0.7
+    glass.autoresizingMask = [.width, .height]
+    self.contentView?.addSubview(glass, positioned: .below, relativeTo: nil)
 
     RegisterGeneratedPlugins(registry: flutterViewController)
 

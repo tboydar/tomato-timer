@@ -31,13 +31,24 @@ Future<void> main() async {
     preferences: preferences,
     alerts: AudioAlertService(),
   );
-  runApp(TomatoTimerApp(controller: controller));
+  runApp(TomatoTimerApp(
+    controller: controller,
+    preferences: preferences,
+    initialExpanded: preferences.loadExpanded(),
+  ));
 }
 
 class TomatoTimerApp extends StatelessWidget {
-  const TomatoTimerApp({super.key, required this.controller});
+  const TomatoTimerApp({
+    super.key,
+    required this.controller,
+    this.preferences,
+    this.initialExpanded = false,
+  });
 
   final PomodoroController controller;
+  final PreferencesService? preferences;
+  final bool initialExpanded;
 
   @override
   Widget build(BuildContext context) {
@@ -52,15 +63,26 @@ class TomatoTimerApp extends StatelessWidget {
         scaffoldBackgroundColor:
             WindowService.isDesktop ? Colors.transparent : null,
       ),
-      home: TimerHomePage(controller: controller),
+      home: TimerHomePage(
+        controller: controller,
+        preferences: preferences,
+        initialExpanded: initialExpanded,
+      ),
     );
   }
 }
 
 class TimerHomePage extends StatefulWidget {
-  const TimerHomePage({super.key, required this.controller});
+  const TimerHomePage({
+    super.key,
+    required this.controller,
+    this.preferences,
+    this.initialExpanded = false,
+  });
 
   final PomodoroController controller;
+  final PreferencesService? preferences;
+  final bool initialExpanded;
 
   @override
   State<TimerHomePage> createState() => _TimerHomePageState();
@@ -68,13 +90,17 @@ class TimerHomePage extends StatefulWidget {
 
 class _TimerHomePageState extends State<TimerHomePage> {
   bool _settingsOpen = false;
-  bool _expanded = false;
+  late bool _expanded = widget.initialExpanded;
 
   @override
   void initState() {
     super.initState();
     widget.controller.addListener(_syncTitle);
     _syncTitle();
+    // 記住的展開狀態：啟動就把視窗撐高
+    if (widget.initialExpanded && WindowService.isDesktop) {
+      unawaited(WindowService.setSize(const Size(420, 180)));
+    }
   }
 
   @override
@@ -106,10 +132,11 @@ class _TimerHomePageState extends State<TimerHomePage> {
     }
   }
 
-  /// 展開 / 收合大視圖（看 101 施工或沙漏更清楚）。
+  /// 展開 / 收合大視圖（看 101 施工或沙漏更清楚），狀態記住下次啟動沿用。
   Future<void> _toggleExpanded() async {
     if (!WindowService.isDesktop) return;
     setState(() => _expanded = !_expanded);
+    unawaited(widget.preferences?.saveExpanded(_expanded));
     await WindowService.setSize(Size(420, _expanded ? 180 : 60));
   }
 

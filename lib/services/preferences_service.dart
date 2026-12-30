@@ -19,6 +19,7 @@ class PreferencesService {
   static const _kAutoStartNext = 'autoStartNext';
   static const _kSoundEnabled = 'soundEnabled';
   static const _kBackgroundOpacity = 'backgroundOpacity';
+  static const _kExpanded = 'expanded';
   static const _kCompletedFocusCount = 'completedFocusCount';
   static const _kCompletedCountDate = 'completedCountDate';
 
@@ -64,6 +65,16 @@ class PreferencesService {
       await _prefs.setString(_kCompletedCountDate, dateKey);
     } catch (e, st) {
       debugPrint('進度保存失敗：$e\n$st');
+    }
+  }
+
+  bool loadExpanded() => _prefs.getBool(_kExpanded) ?? false;
+
+  Future<void> saveExpanded(bool expanded) async {
+    try {
+      await _prefs.setBool(_kExpanded, expanded);
+    } catch (e, st) {
+      debugPrint('展開狀態保存失敗：$e\n$st');
     }
   }
 }

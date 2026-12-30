@@ -22,6 +22,9 @@ class WindowService {
     if (!isDesktop) return;
     try {
       await windowManager.ensureInitialized();
+      // 透明視窗的官方配方：frameless + clear backing，
+      // Flutter 引擎的 surface 才會跟著透明（isOpaque=false 不夠）。
+      await windowManager.setAsFrameless();
       await windowManager.waitUntilReadyToShow(
         const WindowOptions(
           size: Size(420, 60),
