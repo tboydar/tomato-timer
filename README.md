@@ -32,6 +32,10 @@ macOS / Windows / iOS / Android / Web。
 ## 開發
 
 ```bash
+./run.sh          # 啟動（沒建置過會自動建置）
+./run.sh build    # 重新建置後啟動
+./run.sh stop     # 結束蕃茄鐘
+
 flutter pub get
 
 # 桌面（置頂橫條）
